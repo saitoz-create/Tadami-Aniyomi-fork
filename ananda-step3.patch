@@ -1,0 +1,13 @@
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
+index 9d91671..61be206 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
+@@ -2086,7 +2086,7 @@ data object AnimeLibraryTab : Tab {
+                                     ),
+                                     onSectionSelected = { index ->
+                                         if (index in auroraTabs.indices && auroraPagerState.currentPage != index) {
+-                                            scope.launch { auroraPagerState.animateScrollToPage(index) }
++                                            scope.launch { auroraPagerState.scrollToPage(index) }
+                                         }
+                                     },
+                                     searchQuery = auroraSearchQuery,
