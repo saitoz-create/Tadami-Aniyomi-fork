@@ -14,9 +14,9 @@ jobs:
 
       - name: Apply and save the change
         run: |
-          git apply --index ananda-step1.patch
-          git rm -q ananda-step1.patch
+          git apply --index ananda-*.patch
+          git rm -q ananda-*.patch
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git commit -m "Ananda step 1: four tabs, Updates button, logo"
+          git commit -m "Ananda: apply patch"
           git push
