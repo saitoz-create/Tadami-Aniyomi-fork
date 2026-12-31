@@ -40,7 +40,7 @@ class UiPreferences(
 
     fun tabletUiMode() = preferenceStore.getEnum("tablet_ui_mode", TabletUiMode.AUTOMATIC)
 
-    fun startScreen() = preferenceStore.getEnum("start_screen", StartScreen.HOME)
+    fun startScreen() = preferenceStore.getEnum("ananda_start_screen", StartScreen.ANIME)
 
     fun showAnimeSection() = preferenceStore.getBoolean("aurora_show_anime_section", true)
     fun showMangaSection() = preferenceStore.getBoolean("aurora_show_manga_section", true)
@@ -83,7 +83,7 @@ class UiPreferences(
 
     fun episodeListDensity() = preferenceStore.getEnum("episode_list_density", EpisodeListDensity.Comfortable)
 
-    fun navStyle() = preferenceStore.getEnum("bottom_rail_nav_style", NavStyle.MOVE_HISTORY_TO_MORE)
+    fun navStyle() = preferenceStore.getEnum("ananda_nav_style", NavStyle.MOVE_UPDATES_TO_MORE)
 
     /** Order of the Aurora «More» screen entries; empty means the default order. */
     fun moreMenuOrder() = preferenceStore.getString("aurora_more_menu_order", "")

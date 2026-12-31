@@ -741,7 +741,7 @@ object HomeScreen : Screen() {
                                     BrowseTab
                                 }
                                 is Tab.More -> MoreTab
-                                is Tab.HomeHub -> HomeHubTab
+                                is Tab.HomeHub -> AnimeLibraryTab
                             }
                             if (it is Tab.NovelLib) {
                                 AnimeLibraryTab.showNovelSection()

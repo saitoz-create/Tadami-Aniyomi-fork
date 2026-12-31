@@ -55,6 +55,7 @@ import eu.kanade.tachiyomi.ui.library.resolveMangaBulkUpdateSelection
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.series.manga.MangaSeriesScreen
+import eu.kanade.tachiyomi.ui.updates.UpdatesTab
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
@@ -176,6 +177,7 @@ data object MangaLibraryTab : Tab {
                 )
                 val tabVisible = state.showCategoryTabs && state.categories.size > 1
                 LibraryToolbar(
+                    onClickUpdates = { navigator.push(UpdatesTab) },
                     hasActiveFilters = state.hasActiveFilters,
                     selectedCount = state.selection.size,
                     title = title,

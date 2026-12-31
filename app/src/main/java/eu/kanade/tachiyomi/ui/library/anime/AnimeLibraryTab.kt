@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.RemoveDone
 import androidx.compose.material.icons.outlined.SelectAll
@@ -202,6 +203,7 @@ import eu.kanade.tachiyomi.ui.reels.ReelsFeedScreen
 import eu.kanade.tachiyomi.ui.series.anime.AnimeSeriesScreen
 import eu.kanade.tachiyomi.ui.series.manga.MangaSeriesScreen
 import eu.kanade.tachiyomi.ui.series.novel.NovelSeriesScreen
+import eu.kanade.tachiyomi.ui.updates.UpdatesTab
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
@@ -269,7 +271,7 @@ data object AnimeLibraryTab : Tab {
     override val options: TabOptions
         @Composable
         get() {
-            val title = AYMR.strings.label_titles
+            val title = MR.strings.label_library
             val isSelected = LocalTabNavigator.current.current.key == key
             val image = AnimatedImageVector.animatedVectorResource(
                 R.drawable.anim_animelibrary_leave,
@@ -1768,6 +1770,7 @@ data object AnimeLibraryTab : Tab {
                             screenModel.activeCategoryIndex,
                         )
                     },
+                    onClickUpdates = { navigator.push(UpdatesTab) },
                     onClickFilter = screenModel::showSettingsDialog,
                     onClickRefresh = {
                         // D-M8 (NEW-13): getOrNull - the persistent activeCategoryIndex can go
@@ -2070,7 +2073,8 @@ data object AnimeLibraryTab : Tab {
                                     Section.Reels, null -> AuroraLibrarySelectionHeaderState()
                                 }
                                 AuroraLibraryPinnedHeader(
-                                    title = stringResource(AYMR.strings.label_titles),
+                                    title = stringResource(MR.strings.label_library),
+                                    onClickUpdates = { navigator.push(UpdatesTab) },
                                     tabs = auroraTabs,
                                     // H18-refined: currentPage keeps the pill highlight in sync
                                     // with the sliding posters (settledPage lagged them).
@@ -2839,6 +2843,7 @@ internal data class AuroraLibrarySelectionHeaderState(
 @Composable
 private fun AuroraLibraryPinnedHeader(
     title: String,
+    onClickUpdates: () -> Unit,
     tabs: List<TabContent>,
     selectedSectionIndex: Int,
     onSectionSelected: (Int) -> Unit,
@@ -3068,6 +3073,12 @@ private fun AuroraLibraryPinnedHeader(
 
                         val homeHazeState = eu.kanade.tachiyomi.ui.home.LocalHomeHazeState.current
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
+                                onClick = onClickUpdates,
+                                icon = Icons.Filled.Update,
+                                contentDescription = stringResource(MR.strings.label_recent_updates),
+                                hazeState = homeHazeState,
+                            )
                             eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
                                 onClick = {
                                     isSearchExpanded = true

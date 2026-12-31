@@ -2,6 +2,7 @@ package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.SelectAll
@@ -44,6 +45,7 @@ fun LibraryToolbar(
     onSearchQueryChange: (String?) -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
     navigateUp: (() -> Unit)? = null,
+    onClickUpdates: () -> Unit = {},
 ) = when {
     selectedCount > 0 -> LibrarySelectionToolbar(
         selectedCount = selectedCount,
@@ -64,6 +66,7 @@ fun LibraryToolbar(
         onClickImportFolder = onClickImportFolder,
         scrollBehavior = scrollBehavior,
         navigateUp = navigateUp,
+        onClickUpdates = onClickUpdates,
     )
 }
 
@@ -81,6 +84,7 @@ private fun LibraryRegularToolbar(
     onClickImportFolder: (() -> Unit)?,
     scrollBehavior: TopAppBarScrollBehavior?,
     navigateUp: (() -> Unit)?,
+    onClickUpdates: () -> Unit,
 ) {
     SearchToolbar(
         titleContent = {
@@ -142,6 +146,10 @@ private fun LibraryRegularToolbar(
             AppBarActions(
                 (
                     overflowActions + AppBar.Action(
+                        title = stringResource(MR.strings.label_recent_updates),
+                        icon = Icons.Filled.Update,
+                        onClick = onClickUpdates,
+                    ) + AppBar.Action(
                         title = stringResource(MR.strings.action_filter),
                         icon = Icons.Outlined.FilterList,
                         iconTint = filterTint,
