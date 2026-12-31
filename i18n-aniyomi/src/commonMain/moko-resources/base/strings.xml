@@ -4898,4 +4898,6 @@
     <string name="winter_rewind_rank_star_edition">Trial license (Start)</string>
     <string name="winter_rewind_rank_star_rarity">New season</string>
     <string name="winter_rewind_rank_star_title">Trailblazer</string>
+    <string name="label_library_watch">Watch</string>
+    <string name="label_library_read">Read</string>
 </resources>

@@ -80,6 +80,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -2076,6 +2077,7 @@ data object AnimeLibraryTab : Tab {
                                     title = stringResource(MR.strings.label_library),
                                     onClickUpdates = { navigator.push(UpdatesTab) },
                                     tabs = auroraTabs,
+                                    sections = auroraSections,
                                     // H18-refined: currentPage keeps the pill highlight in sync
                                     // with the sliding posters (settledPage lagged them).
                                     selectedSectionIndex = auroraPagerState.currentPage.coerceIn(
@@ -2845,6 +2847,7 @@ private fun AuroraLibraryPinnedHeader(
     title: String,
     onClickUpdates: () -> Unit,
     tabs: List<TabContent>,
+    sections: List<AnimeLibraryTab.Section>,
     selectedSectionIndex: Int,
     onSectionSelected: (Int) -> Unit,
     searchQuery: String?,
@@ -3169,12 +3172,11 @@ private fun AuroraLibraryPinnedHeader(
 
                 if (tabs.size > 1 && !selectionHeader.isSelectionMode) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    AuroraTabRow(
-                        tabs = tabs.toImmutableList(),
-                        selectedIndex = selectedSectionIndex,
-                        onTabSelected = onSectionSelected,
-                        scrollable = false,
-                        horizontalPadding = 0.dp,
+                    WatchReadSelector(
+                        tabs = tabs,
+                        sections = sections,
+                        selectedSectionIndex = selectedSectionIndex,
+                        onSectionSelected = onSectionSelected,
                     )
                 }
             }
@@ -3189,6 +3191,79 @@ private fun AuroraLibraryPinnedHeader(
                 onCategoryLongSelected = onCategoryLongSelected,
                 getCountForCategory = getCountForCategory,
                 formatCountForCategory = formatCountForCategory,
+            )
+        }
+    }
+}
+
+private enum class LibraryGroup { Watch, Read, Reels }
+
+private fun AnimeLibraryTab.Section.libraryGroup(): LibraryGroup = when (this) {
+    AnimeLibraryTab.Section.Anime -> LibraryGroup.Watch
+    AnimeLibraryTab.Section.Manga, AnimeLibraryTab.Section.Novel -> LibraryGroup.Read
+    AnimeLibraryTab.Section.Reels -> LibraryGroup.Reels
+}
+
+/**
+ * Shows the library sections as Watch / Read, with a Manga / Novels row under Read.
+ * Only the header changes: each section is still its own pager page.
+ */
+@Composable
+private fun WatchReadSelector(
+    tabs: List<TabContent>,
+    sections: List<AnimeLibraryTab.Section>,
+    selectedSectionIndex: Int,
+    onSectionSelected: (Int) -> Unit,
+) {
+    val groups = sections.map { it.libraryGroup() }.distinct()
+    val selectedGroup = sections.getOrNull(selectedSectionIndex)?.libraryGroup() ?: return
+    val readIndices = sections.indices.filter { sections[it].libraryGroup() == LibraryGroup.Read }
+
+    // Remembers whether Manga or Novels was open, so tapping Read returns to it.
+    var lastReadIndex by rememberSaveable { mutableStateOf(-1) }
+    LaunchedEffect(selectedSectionIndex) {
+        if (selectedSectionIndex in readIndices) lastReadIndex = selectedSectionIndex
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (groups.size > 1) {
+            val groupTabs = groups.map { group ->
+                TabContent(
+                    titleRes = when (group) {
+                        LibraryGroup.Watch -> AYMR.strings.label_library_watch
+                        LibraryGroup.Read -> AYMR.strings.label_library_read
+                        LibraryGroup.Reels -> tabs[sections.indexOf(AnimeLibraryTab.Section.Reels)].titleRes
+                    },
+                    content = { _, _ -> },
+                )
+            }
+            AuroraTabRow(
+                tabs = groupTabs.toImmutableList(),
+                selectedIndex = groups.indexOf(selectedGroup),
+                onTabSelected = { index ->
+                    val group = groups[index]
+                    if (group != selectedGroup) {
+                        val target = if (group == LibraryGroup.Read && lastReadIndex in readIndices) {
+                            lastReadIndex
+                        } else {
+                            sections.indexOfFirst { it.libraryGroup() == group }
+                        }
+                        onSectionSelected(target)
+                    }
+                },
+                scrollable = false,
+                horizontalPadding = 0.dp,
+            )
+        }
+
+        if (selectedGroup == LibraryGroup.Read && readIndices.size > 1) {
+            AuroraTabRow(
+                tabs = readIndices.map { tabs[it] }.toImmutableList(),
+                selectedIndex = readIndices.indexOf(selectedSectionIndex),
+                onTabSelected = { onSectionSelected(readIndices[it]) },
+                scrollable = false,
+                compact = true,
+                horizontalPadding = 0.dp,
             )
         }
     }
