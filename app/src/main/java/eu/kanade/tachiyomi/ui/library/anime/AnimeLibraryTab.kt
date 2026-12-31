@@ -2086,7 +2086,7 @@ data object AnimeLibraryTab : Tab {
                                     ),
                                     onSectionSelected = { index ->
                                         if (index in auroraTabs.indices && auroraPagerState.currentPage != index) {
-                                            scope.launch { auroraPagerState.animateScrollToPage(index) }
+                                            scope.launch { auroraPagerState.scrollToPage(index) }
                                         }
                                     },
                                     searchQuery = auroraSearchQuery,
