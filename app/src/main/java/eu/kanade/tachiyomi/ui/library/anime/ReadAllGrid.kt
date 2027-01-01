@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -20,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
 import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryScreenModel
 import eu.kanade.tachiyomi.ui.library.novel.NovelLibraryScreenModel
+import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.entries.manga.model.asMangaCover
 import tachiyomi.domain.entries.novel.model.asNovelCover
@@ -42,13 +44,15 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
-import androidx.compose.foundation.lazy.items as rowItems
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 private data class ReadAllEntry(
     val key: String,
     val title: String,
     val cover: Any?,
     val isNovel: Boolean,
+    val added: Long,
     val onClick: () -> Unit,
 )
 
@@ -112,13 +116,23 @@ internal fun ReadAllGrid(
         return
     }
 
-    val entries = remember(manga, novels) {
+    val sortPreference = remember {
+        Injekt.get<PreferenceStore>().getBoolean("ananda_all_sort_recent", false)
+    }
+    val sortByRecent by remember { sortPreference.changes() }.collectAsState(sortPreference.get())
+
+    val entries = remember(manga, novels, sortByRecent) {
         val mangaEntries = manga.distinctBy { it.id }.map { item ->
             ReadAllEntry(
                 key = "manga-${item.id}",
                 title = item.title,
                 cover = item.coverManga?.asMangaCover(),
                 isNovel = false,
+                added = when (item) {
+                    is MangaLibraryItem.Single -> item.libraryManga.manga.dateAdded
+                    is MangaLibraryItem.Series ->
+                        item.librarySeries.entries.maxOfOrNull { it.manga.dateAdded } ?: 0L
+                },
                 onClick = {
                     when (item) {
                         is MangaLibraryItem.Single -> onOpenManga(item.libraryManga.manga.id)
@@ -133,6 +147,11 @@ internal fun ReadAllGrid(
                 title = item.title,
                 cover = item.coverNovel?.asNovelCover(),
                 isNovel = true,
+                added = when (item) {
+                    is NovelLibraryItem.Single -> item.libraryNovel.novel.dateAdded
+                    is NovelLibraryItem.Series ->
+                        item.librarySeries.entries.maxOfOrNull { it.novel.dateAdded } ?: 0L
+                },
                 onClick = {
                     when (item) {
                         is NovelLibraryItem.Single -> onOpenNovel(item.libraryNovel.novel.id)
@@ -141,7 +160,8 @@ internal fun ReadAllGrid(
                 },
             )
         }
-        (mangaEntries + novelEntries).sortedBy { it.title.lowercase() }
+        val byTitle = (mangaEntries + novelEntries).sortedBy { it.title.lowercase() }
+        if (sortByRecent) byTitle.sortedByDescending { it.added } else byTitle
     }
 
     val colors = AuroraTheme.colors
@@ -177,25 +197,21 @@ internal fun ReadAllGrid(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
+            CategoryChipRow(
+                labels = listOf("A–Z", "Recently added"),
+                selectedIndex = if (sortByRecent) 1 else 0,
+                onSelect = { sortPreference.set(it == 1) },
+            )
+        }
         if (categoryNames.isNotEmpty()) {
             item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowItems(listOf<String?>(null) + categoryNames) { name ->
-                        val selected = name == selectedCategory
-                        Text(
-                            text = name ?: stringResource(MR.strings.all),
-                            color = if (selected) Color.White else colors.textPrimary,
-                            fontSize = 13.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (selected) colors.accent else colors.textPrimary.copy(alpha = 0.1f),
-                                )
-                                .clickable { onSelectCategory(name) }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                        )
-                    }
-                }
+                val allLabel = stringResource(MR.strings.all)
+                CategoryChipRow(
+                    labels = listOf(allLabel) + categoryNames,
+                    selectedIndex = selectedCategory?.let { categoryNames.indexOf(it) + 1 } ?: 0,
+                    onSelect = { onSelectCategory(categoryNames.getOrNull(it - 1)) },
+                )
             }
         }
         items(entries, key = { it.key }) { entry ->

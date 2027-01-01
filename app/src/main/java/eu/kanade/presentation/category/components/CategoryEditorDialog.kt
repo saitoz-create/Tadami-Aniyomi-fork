@@ -146,7 +146,7 @@ fun CategoryEditorDialog(
         title = {
             Text(
                 text = when (set) {
-                    CategorySet.Shared -> "Shared categories"
+                    CategorySet.Shared -> "Manga and Novels categories"
                     CategorySet.Manga -> "Manga only categories"
                     CategorySet.Novel -> "Novels only categories"
                 },

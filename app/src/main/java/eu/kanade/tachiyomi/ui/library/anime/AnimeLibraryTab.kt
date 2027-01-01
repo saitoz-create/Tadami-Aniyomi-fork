@@ -25,6 +25,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -3365,14 +3366,32 @@ private fun AuroraLibraryPinnedHeader(
 
         if (!showingAll && showCategories && categories.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
-            AuroraLibraryCategoryTabs(
-                categories = categories,
-                selectedIndex = selectedCategoryIndex,
-                onCategorySelected = onCategorySelected,
-                onCategoryLongSelected = onCategoryLongSelected,
-                getCountForCategory = getCountForCategory,
-                formatCountForCategory = formatCountForCategory,
-            )
+            if (sections.getOrNull(selectedSectionIndex)?.libraryGroup() == LibraryGroup.Read) {
+                val labels = categories.map { category ->
+                    val count = getCountForCategory(category)
+                    if (count == null) {
+                        category.visualName
+                    } else {
+                        "${category.visualName}  ${formatCountForCategory(count)}"
+                    }
+                }
+                CategoryChipRow(
+                    labels = labels,
+                    selectedIndex = coerceAuroraLibraryCategoryIndex(selectedCategoryIndex, categories.size),
+                    onSelect = onCategorySelected,
+                    onLongSelect = onCategoryLongSelected,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                )
+            } else {
+                AuroraLibraryCategoryTabs(
+                    categories = categories,
+                    selectedIndex = selectedCategoryIndex,
+                    onCategorySelected = onCategorySelected,
+                    onCategoryLongSelected = onCategoryLongSelected,
+                    getCountForCategory = getCountForCategory,
+                    formatCountForCategory = formatCountForCategory,
+                )
+            }
         }
     }
 }

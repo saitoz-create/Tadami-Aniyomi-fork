@@ -19,7 +19,7 @@ Functionality first, custom design later. Long-term project. No DRM or paywall b
 - Tabs no longer vanish when libraries are empty
 
 ## Next
-1. Check step 8 on phone: opening picture; long press in Read "All"; category sets; "Edit categories" in library and title menus.
+1. Check step 9 on phone: "Manga and Novels" wording; rounded category buttons; All sort (A-Z / Recently added).
 2. All still lacks filters and "add to series".
 
 ## Category sets

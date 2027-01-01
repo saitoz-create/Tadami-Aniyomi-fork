@@ -240,7 +240,7 @@ internal fun ReadAllSelectionBar(
             typeLabel = when (set) {
                 CategorySet.Manga -> "Manga only"
                 CategorySet.Novel -> "Novels only"
-                CategorySet.Shared -> "Shared"
+                CategorySet.Shared -> "Manga and Novels"
             },
             initialSelection = choices,
             onDismissRequest = { categoryChoices = null },

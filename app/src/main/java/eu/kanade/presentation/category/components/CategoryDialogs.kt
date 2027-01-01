@@ -269,7 +269,7 @@ fun ChangeCategoryDialog(
                 }
                 (shared + own).forEach { checkbox ->
                     if (typeLabel != null && checkbox == shared.firstOrNull()) {
-                        Text(text = "Shared", style = MaterialTheme.typography.titleSmall)
+                        Text(text = "Manga and Novels", style = MaterialTheme.typography.titleSmall)
                     } else if (typeLabel != null && checkbox == own.firstOrNull()) {
                         Text(text = typeLabel, style = MaterialTheme.typography.titleSmall)
                     }
