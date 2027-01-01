@@ -1,0 +1,311 @@
+diff --git a/ANANDA.md b/ANANDA.md
+index 787b514..01c6676 100644
+--- a/ANANDA.md
++++ b/ANANDA.md
+@@ -19,7 +19,7 @@ Functionality first, custom design later. Long-term project. No DRM or paywall b
+ - Tabs no longer vanish when libraries are empty
+ 
+ ## Next
+-1. Check step 8 on phone: opening picture; long press in Read "All"; category sets; "Edit categories" in library and title menus.
++1. Check step 9 on phone: "Manga and Novels" wording; rounded category buttons; All sort (A-Z / Recently added).
+ 2. All still lacks filters and "add to series".
+ 
+ ## Category sets
+diff --git a/app/src/main/java/eu/kanade/presentation/category/components/CategoryDialogs.kt b/app/src/main/java/eu/kanade/presentation/category/components/CategoryDialogs.kt
+index a9ff158..e0eded3 100644
+--- a/app/src/main/java/eu/kanade/presentation/category/components/CategoryDialogs.kt
++++ b/app/src/main/java/eu/kanade/presentation/category/components/CategoryDialogs.kt
+@@ -269,7 +269,7 @@ fun ChangeCategoryDialog(
+                 }
+                 (shared + own).forEach { checkbox ->
+                     if (typeLabel != null && checkbox == shared.firstOrNull()) {
+-                        Text(text = "Shared", style = MaterialTheme.typography.titleSmall)
++                        Text(text = "Manga and Novels", style = MaterialTheme.typography.titleSmall)
+                     } else if (typeLabel != null && checkbox == own.firstOrNull()) {
+                         Text(text = typeLabel, style = MaterialTheme.typography.titleSmall)
+                     }
+diff --git a/app/src/main/java/eu/kanade/presentation/category/components/CategoryEditorDialog.kt b/app/src/main/java/eu/kanade/presentation/category/components/CategoryEditorDialog.kt
+index 00c0204..fc75b8e 100644
+--- a/app/src/main/java/eu/kanade/presentation/category/components/CategoryEditorDialog.kt
++++ b/app/src/main/java/eu/kanade/presentation/category/components/CategoryEditorDialog.kt
+@@ -146,7 +146,7 @@ fun CategoryEditorDialog(
+         title = {
+             Text(
+                 text = when (set) {
+-                    CategorySet.Shared -> "Shared categories"
++                    CategorySet.Shared -> "Manga and Novels categories"
+                     CategorySet.Manga -> "Manga only categories"
+                     CategorySet.Novel -> "Novels only categories"
+                 },
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
+index 47902a3..63084cf 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
+@@ -25,6 +25,7 @@ import androidx.compose.foundation.horizontalScroll
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.defaultMinSize
+@@ -3365,14 +3366,32 @@ private fun AuroraLibraryPinnedHeader(
+ 
+         if (!showingAll && showCategories && categories.isNotEmpty()) {
+             Spacer(modifier = Modifier.height(8.dp))
+-            AuroraLibraryCategoryTabs(
+-                categories = categories,
+-                selectedIndex = selectedCategoryIndex,
+-                onCategorySelected = onCategorySelected,
+-                onCategoryLongSelected = onCategoryLongSelected,
+-                getCountForCategory = getCountForCategory,
+-                formatCountForCategory = formatCountForCategory,
+-            )
++            if (sections.getOrNull(selectedSectionIndex)?.libraryGroup() == LibraryGroup.Read) {
++                val labels = categories.map { category ->
++                    val count = getCountForCategory(category)
++                    if (count == null) {
++                        category.visualName
++                    } else {
++                        "${category.visualName}  ${formatCountForCategory(count)}"
++                    }
++                }
++                CategoryChipRow(
++                    labels = labels,
++                    selectedIndex = coerceAuroraLibraryCategoryIndex(selectedCategoryIndex, categories.size),
++                    onSelect = onCategorySelected,
++                    onLongSelect = onCategoryLongSelected,
++                    contentPadding = PaddingValues(horizontal = 16.dp),
++                )
++            } else {
++                AuroraLibraryCategoryTabs(
++                    categories = categories,
++                    selectedIndex = selectedCategoryIndex,
++                    onCategorySelected = onCategorySelected,
++                    onCategoryLongSelected = onCategoryLongSelected,
++                    getCountForCategory = getCountForCategory,
++                    formatCountForCategory = formatCountForCategory,
++                )
++            }
+         }
+     }
+ }
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/CategoryChipRow.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/CategoryChipRow.kt
+new file mode 100644
+index 0000000..e5dbb52
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/CategoryChipRow.kt
+@@ -0,0 +1,68 @@
++package eu.kanade.tachiyomi.ui.library.anime
++
++import androidx.compose.foundation.ExperimentalFoundationApi
++import androidx.compose.foundation.background
++import androidx.compose.foundation.combinedClickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyRow
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.lazy.rememberLazyListState
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import eu.kanade.presentation.theme.AuroraTheme
++
++/** Ananda: the rounded category buttons used by All, Manga and Novels. */
++@OptIn(ExperimentalFoundationApi::class)
++@Composable
++internal fun CategoryChipRow(
++    labels: List<String>,
++    selectedIndex: Int,
++    onSelect: (Int) -> Unit,
++    modifier: Modifier = Modifier,
++    onLongSelect: ((Int) -> Unit)? = null,
++    contentPadding: PaddingValues = PaddingValues(0.dp),
++) {
++    val colors = AuroraTheme.colors
++    val listState = rememberLazyListState()
++
++    // Keep the selected button in view when swiping between categories.
++    LaunchedEffect(selectedIndex, labels.size) {
++        if (selectedIndex in labels.indices) {
++            listState.animateScrollToItem((selectedIndex - 1).coerceAtLeast(0))
++        }
++    }
++
++    LazyRow(
++        state = listState,
++        modifier = modifier.fillMaxWidth(),
++        contentPadding = contentPadding,
++        horizontalArrangement = Arrangement.spacedBy(8.dp),
++    ) {
++        itemsIndexed(labels) { index, label ->
++            val selected = index == selectedIndex
++            Text(
++                text = label,
++                color = if (selected) Color.White else colors.textPrimary,
++                fontSize = 13.sp,
++                modifier = Modifier
++                    .clip(RoundedCornerShape(50))
++                    .background(if (selected) colors.accent else colors.textPrimary.copy(alpha = 0.1f))
++                    .combinedClickable(
++                        onClick = { onSelect(index) },
++                        onLongClick = onLongSelect?.let { { it(index) } },
++                    )
++                    .padding(horizontal = 14.dp, vertical = 6.dp),
++            )
++        }
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllGrid.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllGrid.kt
+index 45916e6..44a16fe 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllGrid.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllGrid.kt
+@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.navigationBarsPadding
+ import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.lazy.LazyRow
+ import androidx.compose.foundation.lazy.grid.GridCells
+ import androidx.compose.foundation.lazy.grid.GridItemSpan
+ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+@@ -20,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.collectAsState
++import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+@@ -35,6 +36,7 @@ import eu.kanade.presentation.theme.AuroraTheme
+ import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
+ import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryScreenModel
+ import eu.kanade.tachiyomi.ui.library.novel.NovelLibraryScreenModel
++import tachiyomi.core.common.preference.PreferenceStore
+ import tachiyomi.domain.category.model.Category
+ import tachiyomi.domain.entries.manga.model.asMangaCover
+ import tachiyomi.domain.entries.novel.model.asNovelCover
+@@ -42,13 +44,15 @@ import tachiyomi.i18n.MR
+ import tachiyomi.i18n.aniyomi.AYMR
+ import tachiyomi.presentation.core.i18n.stringResource
+ import tachiyomi.presentation.core.screens.LoadingScreen
+-import androidx.compose.foundation.lazy.items as rowItems
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
+ 
+ private data class ReadAllEntry(
+     val key: String,
+     val title: String,
+     val cover: Any?,
+     val isNovel: Boolean,
++    val added: Long,
+     val onClick: () -> Unit,
+ )
+ 
+@@ -112,13 +116,23 @@ internal fun ReadAllGrid(
+         return
+     }
+ 
+-    val entries = remember(manga, novels) {
++    val sortPreference = remember {
++        Injekt.get<PreferenceStore>().getBoolean("ananda_all_sort_recent", false)
++    }
++    val sortByRecent by remember { sortPreference.changes() }.collectAsState(sortPreference.get())
++
++    val entries = remember(manga, novels, sortByRecent) {
+         val mangaEntries = manga.distinctBy { it.id }.map { item ->
+             ReadAllEntry(
+                 key = "manga-${item.id}",
+                 title = item.title,
+                 cover = item.coverManga?.asMangaCover(),
+                 isNovel = false,
++                added = when (item) {
++                    is MangaLibraryItem.Single -> item.libraryManga.manga.dateAdded
++                    is MangaLibraryItem.Series ->
++                        item.librarySeries.entries.maxOfOrNull { it.manga.dateAdded } ?: 0L
++                },
+                 onClick = {
+                     when (item) {
+                         is MangaLibraryItem.Single -> onOpenManga(item.libraryManga.manga.id)
+@@ -133,6 +147,11 @@ internal fun ReadAllGrid(
+                 title = item.title,
+                 cover = item.coverNovel?.asNovelCover(),
+                 isNovel = true,
++                added = when (item) {
++                    is NovelLibraryItem.Single -> item.libraryNovel.novel.dateAdded
++                    is NovelLibraryItem.Series ->
++                        item.librarySeries.entries.maxOfOrNull { it.novel.dateAdded } ?: 0L
++                },
+                 onClick = {
+                     when (item) {
+                         is NovelLibraryItem.Single -> onOpenNovel(item.libraryNovel.novel.id)
+@@ -141,7 +160,8 @@ internal fun ReadAllGrid(
+                 },
+             )
+         }
+-        (mangaEntries + novelEntries).sortedBy { it.title.lowercase() }
++        val byTitle = (mangaEntries + novelEntries).sortedBy { it.title.lowercase() }
++        if (sortByRecent) byTitle.sortedByDescending { it.added } else byTitle
+     }
+ 
+     val colors = AuroraTheme.colors
+@@ -177,25 +197,21 @@ internal fun ReadAllGrid(
+         horizontalArrangement = Arrangement.spacedBy(10.dp),
+         verticalArrangement = Arrangement.spacedBy(14.dp),
+     ) {
++        item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
++            CategoryChipRow(
++                labels = listOf("A–Z", "Recently added"),
++                selectedIndex = if (sortByRecent) 1 else 0,
++                onSelect = { sortPreference.set(it == 1) },
++            )
++        }
+         if (categoryNames.isNotEmpty()) {
+             item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
+-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                    rowItems(listOf<String?>(null) + categoryNames) { name ->
+-                        val selected = name == selectedCategory
+-                        Text(
+-                            text = name ?: stringResource(MR.strings.all),
+-                            color = if (selected) Color.White else colors.textPrimary,
+-                            fontSize = 13.sp,
+-                            modifier = Modifier
+-                                .clip(RoundedCornerShape(50))
+-                                .background(
+-                                    if (selected) colors.accent else colors.textPrimary.copy(alpha = 0.1f),
+-                                )
+-                                .clickable { onSelectCategory(name) }
+-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+-                        )
+-                    }
+-                }
++                val allLabel = stringResource(MR.strings.all)
++                CategoryChipRow(
++                    labels = listOf(allLabel) + categoryNames,
++                    selectedIndex = selectedCategory?.let { categoryNames.indexOf(it) + 1 } ?: 0,
++                    onSelect = { onSelectCategory(categoryNames.getOrNull(it - 1)) },
++                )
+             }
+         }
+         items(entries, key = { it.key }) { entry ->
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSelectionBar.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSelectionBar.kt
+index 7610620..c115dfa 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSelectionBar.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSelectionBar.kt
+@@ -240,7 +240,7 @@ internal fun ReadAllSelectionBar(
+             typeLabel = when (set) {
+                 CategorySet.Manga -> "Manga only"
+                 CategorySet.Novel -> "Novels only"
+-                CategorySet.Shared -> "Shared"
++                CategorySet.Shared -> "Manga and Novels"
+             },
+             initialSelection = choices,
+             onDismissRequest = { categoryChoices = null },
