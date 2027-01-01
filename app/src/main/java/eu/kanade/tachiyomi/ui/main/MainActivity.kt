@@ -20,6 +20,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -48,7 +50,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.core.animation.doOnEnd
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen
@@ -64,6 +69,7 @@ import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.NavigatorDisposeBehavior
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.tadami.aurora.BuildConfig
+import com.tadami.aurora.R
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.source.anime.interactor.GetAnimeIncognitoState
 import eu.kanade.domain.source.interactor.ForegroundIncognitoState
@@ -251,6 +257,7 @@ class MainActivity : BaseActivity() {
 
         setComposeContent {
             val context = LocalContext.current
+            var showIntro by remember { mutableStateOf(isLaunch) }
 
             // Get haptic/eInk for provider (light), theme moved inside for launch perf
             val uiPreferencesHaptic = remember { Injekt.get<UiPreferences>() }
@@ -705,6 +712,31 @@ class MainActivity : BaseActivity() {
                         } // end deferSideEffects
                     }
                 }
+            }
+
+            // Ananda: full-screen opening picture, drawn over the app while it starts.
+            if (showIntro) {
+                LaunchedEffect(migrationReady.value) {
+                    if (migrationReady.value) {
+                        delay(ANANDA_INTRO_DURATION)
+                        showIntro = false
+                    }
+                }
+                Image(
+                    painter = painterResource(R.drawable.ananda_splash),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Swallow touches so hidden buttons cannot be pressed.
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                )
             }
         }
 
@@ -1260,5 +1292,6 @@ internal fun resolveMainActivityWindowBackgroundArgb(
 
 // Splash screen
 private const val SPLASH_MAX_DURATION = 5000 // ms
+private const val ANANDA_INTRO_DURATION = 1500L // ms
 private const val SPLASH_EXIT_ANIM_DURATION = 400L // ms
 private const val MIGRATION_STARTUP_TIMEOUT = 15_000L // ms

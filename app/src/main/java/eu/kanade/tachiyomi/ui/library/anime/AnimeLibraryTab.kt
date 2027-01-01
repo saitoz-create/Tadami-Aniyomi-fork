@@ -1500,6 +1500,13 @@ data object AnimeLibraryTab : Tab {
                 }
             }
         }
+        // Ananda: "All" is on screen.
+        val isReadAll = readAll && showMangaSection && showNovelSection &&
+            (auroraCurrentSection == Section.Manga || auroraCurrentSection == Section.Novel)
+        val searchReadAll: (String?) -> Unit = { query ->
+            mangaScreenModel.search(query)
+            novelScreenModel?.search(query)
+        }
         val auroraSearchQuery by remember(
             auroraCurrentSection,
             animeStateHolder,
@@ -1687,7 +1694,11 @@ data object AnimeLibraryTab : Tab {
             }
         }
         val onAuroraRefreshGlobal: () -> Unit = {
-            scope.launch {
+            if (isReadAll) {
+                // Two launches, so one message does not delay the other update.
+                scope.launch { onClickRefreshManga(null) }
+                scope.launch { onClickRefreshNovel(null) }
+            } else scope.launch {
                 when (auroraCurrentSection) {
                     Section.Anime -> onClickRefresh(null)
                     Section.Manga -> onClickRefreshManga(null)
@@ -1698,7 +1709,25 @@ data object AnimeLibraryTab : Tab {
             }
         }
         val onAuroraOpenRandom: () -> Unit = {
-            when (auroraCurrentSection) {
+            if (isReadAll) {
+                val manga = mangaStateHolder.value.items.distinctBy { it.id }
+                val novels = novelStateHolder.value.items.distinctBy { it.id }
+                val all = buildList<Any> {
+                    addAll(manga)
+                    addAll(novels)
+                }
+                when (val item = all.randomOrNull()) {
+                    is MangaLibraryItem.Single -> navigator.push(MangaScreen(item.libraryManga.manga.id))
+                    is MangaLibraryItem.Series -> navigator.push(MangaSeriesScreen(item.librarySeries.id))
+                    is NovelLibraryItem.Single -> navigator.push(NovelScreen(item.libraryNovel.novel.id))
+                    is NovelLibraryItem.Series -> navigator.push(NovelSeriesScreen(item.librarySeries.id))
+                    else -> scope.launch {
+                        snackbarHostState.showSnackbar(
+                            context.stringResource(MR.strings.information_no_entries_found),
+                        )
+                    }
+                }
+            } else when (auroraCurrentSection) {
                 Section.Anime -> {
                     scope.launch {
                         val randomItem = screenModel.getRandomAnimelibItemForCurrentCategory()
@@ -2113,7 +2142,11 @@ data object AnimeLibraryTab : Tab {
                                     // H18-refined: currentPage keeps the pill highlight in sync
                                     // with the sliding posters (settledPage lagged them).
                                     readAll = readAll && showMangaSection && showNovelSection,
-                                    onReadAllChange = { readAll = it },
+                                    onReadAllChange = { selected ->
+                                        // Start clean, so a hidden search never carries over.
+                                        if (selected != readAll) searchReadAll(null)
+                                        readAll = selected
+                                    },
                                     selectedSectionIndex = auroraPagerState.currentPage.coerceIn(
                                         0,
                                         (auroraTabs.size - 1).coerceAtLeast(0),
@@ -2123,8 +2156,12 @@ data object AnimeLibraryTab : Tab {
                                             scope.launch { auroraPagerState.animateScrollToPage(index) }
                                         }
                                     },
-                                    searchQuery = auroraSearchQuery,
-                                    onSearchQueryChange = onAuroraSearchQueryChange,
+                                    searchQuery = if (isReadAll) {
+                                        mangaStateHolder.value.searchQuery
+                                    } else {
+                                        auroraSearchQuery
+                                    },
+                                    onSearchQueryChange = if (isReadAll) searchReadAll else onAuroraSearchQueryChange,
                                     onFilterClick = onAuroraFilterClick,
                                     hasActiveFilters = when (auroraCurrentSection) {
                                         Section.Anime -> animeStateHolder.value.hasActiveFilters
@@ -2539,6 +2576,7 @@ data object AnimeLibraryTab : Tab {
                         Section.Reels, null -> Unit
                     }
                 }
+                isReadAll -> searchReadAll(null)
                 else -> {
                     when (currentSection) {
                         Section.Anime -> screenModel.search(null)
@@ -2619,7 +2657,7 @@ data object AnimeLibraryTab : Tab {
                         }
                     }
 
-                    if (applied.openSettings) {
+                    if (applied.openSettings && !readAll) {
                         // C4: reselect used to always open the ANIME settings sheet even while a
                         // Manga/Novel section was visible; resolve the section actually on screen.
                         val visibleSection = if (currentIsAurora) {
@@ -2912,12 +2950,12 @@ private fun AuroraLibraryPinnedHeader(
 ) {
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
-    // Ananda: search, filter, menu and categories do not apply to "All" yet.
+    // Ananda: filter and categories do not apply to "All" yet.
     val showingAll = readAll &&
         sections.getOrNull(selectedSectionIndex)?.libraryGroup() == LibraryGroup.Read
     var isSearchExpanded by remember(selectedSectionIndex) { mutableStateOf(searchQuery != null) }
     var previousSearchQuery by remember(selectedSectionIndex) { mutableStateOf(searchQuery) }
-    val isSearchActive = !showingAll && !selectionHeader.isSelectionMode && shouldShowAuroraSearchField(
+    val isSearchActive = !selectionHeader.isSelectionMode && shouldShowAuroraSearchField(
         isSearchExpanded = isSearchExpanded,
         searchQuery = searchQuery,
     )
@@ -3122,15 +3160,15 @@ private fun AuroraLibraryPinnedHeader(
                                 contentDescription = stringResource(MR.strings.label_recent_updates),
                                 hazeState = homeHazeState,
                             )
+                            eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
+                                onClick = {
+                                    isSearchExpanded = true
+                                },
+                                icon = Icons.Filled.Search,
+                                contentDescription = stringResource(MR.strings.action_search),
+                                hazeState = homeHazeState,
+                            )
                             if (!showingAll) {
-                                eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
-                                    onClick = {
-                                        isSearchExpanded = true
-                                    },
-                                    icon = Icons.Filled.Search,
-                                    contentDescription = stringResource(MR.strings.action_search),
-                                    hazeState = homeHazeState,
-                                )
                                 eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
                                     onClick = onFilterClick,
                                     icon = Icons.Filled.FilterList,
@@ -3138,73 +3176,78 @@ private fun AuroraLibraryPinnedHeader(
                                     isActive = hasActiveFilters,
                                     hazeState = homeHazeState,
                                 )
-                                androidx.compose.foundation.layout.Box {
-                                    eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
-                                        onClick = {
-                                            showMenu = true
-                                        },
-                                        icon = Icons.Filled.MoreVert,
-                                        contentDescription = null,
-                                        hazeState = homeHazeState,
-                                    )
-                                    AuroraEntryDropdownMenu(
-                                        expanded = showMenu,
-                                        onDismissRequest = { showMenu = false },
-                                    ) {
-                                        auroraLibraryPinnedHeaderMenuItems(
-                                            includeImportEpub = onImportEpub != null,
-                                            includeImportFolder = onImportFolder != null,
-                                            includeRefresh = includeRefresh,
-                                        ).forEach { item ->
-                                            AuroraEntryDropdownMenuItem(
-                                                text = when (item) {
-                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent ->
-                                                        stringResource(MR.strings.action_update_library)
-                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal ->
-                                                        stringResource(MR.strings.pref_category_library_update)
-                                                    AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry ->
-                                                        stringResource(MR.strings.action_open_random_manga)
-                                                    AuroraLibraryPinnedHeaderMenuItem.ImportEpub ->
-                                                        stringResource(AYMR.strings.novel_library_import_epub)
-                                                    AuroraLibraryPinnedHeaderMenuItem.ImportFolder ->
-                                                        stringResource(AYMR.strings.novel_library_import_folder)
-                                                },
-                                                leadingIcon = when (item) {
-                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent,
-                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal,
-                                                    -> Icons.Filled.Refresh
+                            }
+                            androidx.compose.foundation.layout.Box {
+                                eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
+                                    onClick = {
+                                        showMenu = true
+                                    },
+                                    icon = Icons.Filled.MoreVert,
+                                    contentDescription = null,
+                                    hazeState = homeHazeState,
+                                )
+                                AuroraEntryDropdownMenu(
+                                    expanded = showMenu,
+                                    onDismissRequest = { showMenu = false },
+                                ) {
+                                    auroraLibraryPinnedHeaderMenuItems(
+                                        includeImportEpub = onImportEpub != null,
+                                        includeImportFolder = onImportFolder != null,
+                                        includeRefresh = includeRefresh,
+                                    ).filterNot {
+                                        // "All" has no categories and cannot import a book.
+                                        showingAll &&
+                                            it != AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal &&
+                                            it != AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry
+                                    }.forEach { item ->
+                                        AuroraEntryDropdownMenuItem(
+                                            text = when (item) {
+                                                AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent ->
+                                                    stringResource(MR.strings.action_update_library)
+                                                AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal ->
+                                                    stringResource(MR.strings.pref_category_library_update)
+                                                AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry ->
+                                                    stringResource(MR.strings.action_open_random_manga)
+                                                AuroraLibraryPinnedHeaderMenuItem.ImportEpub ->
+                                                    stringResource(AYMR.strings.novel_library_import_epub)
+                                                AuroraLibraryPinnedHeaderMenuItem.ImportFolder ->
+                                                    stringResource(AYMR.strings.novel_library_import_folder)
+                                            },
+                                            leadingIcon = when (item) {
+                                                AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent,
+                                                AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal,
+                                                -> Icons.Filled.Refresh
+                                                AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry -> {
+                                                    Icons.Filled.Shuffle
+                                                }
+                                                AuroraLibraryPinnedHeaderMenuItem.ImportEpub -> {
+                                                    Icons.Filled.Add
+                                                }
+                                                AuroraLibraryPinnedHeaderMenuItem.ImportFolder -> {
+                                                    Icons.Filled.Add
+                                                }
+                                            },
+                                            onClick = {
+                                                when (item) {
+                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent -> {
+                                                        onRefreshCurrent()
+                                                    }
+                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal -> {
+                                                        onRefreshGlobal()
+                                                    }
                                                     AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry -> {
-                                                        Icons.Filled.Shuffle
+                                                        onOpenRandomEntry()
                                                     }
                                                     AuroraLibraryPinnedHeaderMenuItem.ImportEpub -> {
-                                                        Icons.Filled.Add
+                                                        onImportEpub?.invoke()
                                                     }
                                                     AuroraLibraryPinnedHeaderMenuItem.ImportFolder -> {
-                                                        Icons.Filled.Add
+                                                        onImportFolder?.invoke()
                                                     }
-                                                },
-                                                onClick = {
-                                                    when (item) {
-                                                        AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent -> {
-                                                            onRefreshCurrent()
-                                                        }
-                                                        AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal -> {
-                                                            onRefreshGlobal()
-                                                        }
-                                                        AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry -> {
-                                                            onOpenRandomEntry()
-                                                        }
-                                                        AuroraLibraryPinnedHeaderMenuItem.ImportEpub -> {
-                                                            onImportEpub?.invoke()
-                                                        }
-                                                        AuroraLibraryPinnedHeaderMenuItem.ImportFolder -> {
-                                                            onImportFolder?.invoke()
-                                                        }
-                                                    }
-                                                    showMenu = false
-                                                },
-                                            )
-                                        }
+                                                }
+                                                showMenu = false
+                                            },
+                                        )
                                     }
                                 }
                             }

@@ -99,7 +99,7 @@ internal fun ReadAllGrid(
                 .padding(contentPadding),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = "No manga or novels yet", color = colors.textPrimary)
+            Text(text = "No manga or novels to show", color = colors.textPrimary)
         }
         return
     }

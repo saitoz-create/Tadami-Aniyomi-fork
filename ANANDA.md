@@ -6,7 +6,7 @@ Inspirations: Mihon (library, history), Nuvio (video discovery; do not copy its 
 Functionality first, custom design later. Long-term project. No DRM or paywall bypassing.
 
 ## Working rules
-- Owner is a beginner using only a phone: short steps, explain new terms, one small change at a time.
+- Owner is a beginner using only a phone: short steps, explain new terms, a few related changes per patch are fine (patches: `ananda-stepN.patch`).
 - Flow: fresh ZIP -> one patch file `ananda-<name>.patch` -> upload -> run "Ananda apply patch" -> run "Ananda test build" -> install over the test app.
 - Check the patch applies. Say what was not built or tested.
 
@@ -15,10 +15,11 @@ Functionality first, custom design later. Long-term project. No DRM or paywall b
 - Four tabs: Library, History, Browse, Settings (Home hidden, code kept)
 - Updates button in Library; Ananda name and logo
 - Watch / Read tabs, Manga / Novels under Read
+- Read "All" view (step 5)
 - Tabs no longer vanish when libraries are empty
 
 ## Next
-1. Check Read "All" view on phone (patch made, not yet confirmed). Its search, filters, categories and multi-select are not done.
+1. Check step 6 on phone: opening picture, search and menu in Read "All". All still lacks filters, categories and multi-select.
 2. Shared Read categories (Watch keeps its own set; categories are user-made).
 
 ## Later plan
