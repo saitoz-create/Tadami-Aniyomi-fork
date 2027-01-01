@@ -18,7 +18,7 @@ Functionality first, custom design later. Long-term project. No DRM or paywall b
 - Tabs no longer vanish when libraries are empty
 
 ## Next
-1. Read "All" view (manga and novels together). Agree a plan before code.
+1. Check Read "All" view on phone (patch made, not yet confirmed). Its search, filters, categories and multi-select are not done.
 2. Shared Read categories (Watch keeps its own set; categories are user-made).
 
 ## Later plan

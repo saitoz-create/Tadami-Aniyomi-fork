@@ -261,6 +261,9 @@ data object AnimeLibraryTab : Tab {
 
     private var lastAuroraSection: Section = Section.Anime
 
+    // Ananda: true while "All" is picked in the Read row.
+    private var readAll by mutableStateOf(false)
+
     /** One-shot restore of the persisted section on the first composition after process death. */
     private var lastAuroraSectionRestored = false
 
@@ -980,6 +983,20 @@ data object AnimeLibraryTab : Tab {
             titleRes = AYMR.strings.label_manga,
             searchEnabled = true,
             content = { contentPadding, _ ->
+                if (readAll && showMangaSection && showNovelSection) {
+                    val allMangaState by mangaStateHolder
+                    val allNovelState by novelStateHolder
+                    return@TabContent ReadAllGrid(
+                        isLoading = allMangaState.isLoading || allNovelState.isLoading,
+                        manga = allMangaState.items,
+                        novels = allNovelState.items,
+                        contentPadding = contentPadding,
+                        onOpenManga = { navigator.push(MangaScreen(it)) },
+                        onOpenMangaSeries = { navigator.push(MangaSeriesScreen(it)) },
+                        onOpenNovel = { navigator.push(NovelScreen(it)) },
+                        onOpenNovelSeries = { navigator.push(NovelSeriesScreen(it)) },
+                    )
+                }
                 val mangaState by mangaStateHolder
                 // Per-section-page gate: a section that has never emitted shows its spinner INSIDE
                 // the page slot, so the pager, header and category row survive the first visit.
@@ -1090,6 +1107,20 @@ data object AnimeLibraryTab : Tab {
             titleRes = AYMR.strings.label_novel,
             searchEnabled = true,
             content = { contentPadding, _ ->
+                if (readAll && showMangaSection && showNovelSection) {
+                    val allMangaState by mangaStateHolder
+                    val allNovelState by novelStateHolder
+                    return@TabContent ReadAllGrid(
+                        isLoading = allMangaState.isLoading || allNovelState.isLoading,
+                        manga = allMangaState.items,
+                        novels = allNovelState.items,
+                        contentPadding = contentPadding,
+                        onOpenManga = { navigator.push(MangaScreen(it)) },
+                        onOpenMangaSeries = { navigator.push(MangaSeriesScreen(it)) },
+                        onOpenNovel = { navigator.push(NovelScreen(it)) },
+                        onOpenNovelSeries = { navigator.push(NovelSeriesScreen(it)) },
+                    )
+                }
                 val activeNovelScreenModel = novelScreenModel
                     ?: return@TabContent LoadingScreen(Modifier.padding(contentPadding))
                 val novelState by novelStateHolder
@@ -2081,6 +2112,8 @@ data object AnimeLibraryTab : Tab {
                                     sections = auroraSections,
                                     // H18-refined: currentPage keeps the pill highlight in sync
                                     // with the sliding posters (settledPage lagged them).
+                                    readAll = readAll && showMangaSection && showNovelSection,
+                                    onReadAllChange = { readAll = it },
                                     selectedSectionIndex = auroraPagerState.currentPage.coerceIn(
                                         0,
                                         (auroraTabs.size - 1).coerceAtLeast(0),
@@ -2558,6 +2591,7 @@ data object AnimeLibraryTab : Tab {
                 if (routeIntent.value !== intent) return@collect
                 applyThenConsume(routeIntent, intent) { applied ->
                     val targetSection = applied.section
+                    if (targetSection != null) readAll = false
                     if (targetSection != null && currentIsAurora) {
                         val targetPage = currentSectionTabs.indexOfFirst { it.first == targetSection }
                         if (targetPage in 0 until currentAuroraPageCount) {
@@ -2849,6 +2883,8 @@ private fun AuroraLibraryPinnedHeader(
     onClickUpdates: () -> Unit,
     tabs: List<TabContent>,
     sections: List<AnimeLibraryTab.Section>,
+    readAll: Boolean,
+    onReadAllChange: (Boolean) -> Unit,
     selectedSectionIndex: Int,
     onSectionSelected: (Int) -> Unit,
     searchQuery: String?,
@@ -2876,9 +2912,12 @@ private fun AuroraLibraryPinnedHeader(
 ) {
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
+    // Ananda: search, filter, menu and categories do not apply to "All" yet.
+    val showingAll = readAll &&
+        sections.getOrNull(selectedSectionIndex)?.libraryGroup() == LibraryGroup.Read
     var isSearchExpanded by remember(selectedSectionIndex) { mutableStateOf(searchQuery != null) }
     var previousSearchQuery by remember(selectedSectionIndex) { mutableStateOf(searchQuery) }
-    val isSearchActive = !selectionHeader.isSelectionMode && shouldShowAuroraSearchField(
+    val isSearchActive = !showingAll && !selectionHeader.isSelectionMode && shouldShowAuroraSearchField(
         isSearchExpanded = isSearchExpanded,
         searchQuery = searchQuery,
     )
@@ -3083,87 +3122,89 @@ private fun AuroraLibraryPinnedHeader(
                                 contentDescription = stringResource(MR.strings.label_recent_updates),
                                 hazeState = homeHazeState,
                             )
-                            eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
-                                onClick = {
-                                    isSearchExpanded = true
-                                },
-                                icon = Icons.Filled.Search,
-                                contentDescription = stringResource(MR.strings.action_search),
-                                hazeState = homeHazeState,
-                            )
-                            eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
-                                onClick = onFilterClick,
-                                icon = Icons.Filled.FilterList,
-                                contentDescription = null,
-                                isActive = hasActiveFilters,
-                                hazeState = homeHazeState,
-                            )
-                            androidx.compose.foundation.layout.Box {
+                            if (!showingAll) {
                                 eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
                                     onClick = {
-                                        showMenu = true
+                                        isSearchExpanded = true
                                     },
-                                    icon = Icons.Filled.MoreVert,
-                                    contentDescription = null,
+                                    icon = Icons.Filled.Search,
+                                    contentDescription = stringResource(MR.strings.action_search),
                                     hazeState = homeHazeState,
                                 )
-                                AuroraEntryDropdownMenu(
-                                    expanded = showMenu,
-                                    onDismissRequest = { showMenu = false },
-                                ) {
-                                    auroraLibraryPinnedHeaderMenuItems(
-                                        includeImportEpub = onImportEpub != null,
-                                        includeImportFolder = onImportFolder != null,
-                                        includeRefresh = includeRefresh,
-                                    ).forEach { item ->
-                                        AuroraEntryDropdownMenuItem(
-                                            text = when (item) {
-                                                AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent ->
-                                                    stringResource(MR.strings.action_update_library)
-                                                AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal ->
-                                                    stringResource(MR.strings.pref_category_library_update)
-                                                AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry ->
-                                                    stringResource(MR.strings.action_open_random_manga)
-                                                AuroraLibraryPinnedHeaderMenuItem.ImportEpub ->
-                                                    stringResource(AYMR.strings.novel_library_import_epub)
-                                                AuroraLibraryPinnedHeaderMenuItem.ImportFolder ->
-                                                    stringResource(AYMR.strings.novel_library_import_folder)
-                                            },
-                                            leadingIcon = when (item) {
-                                                AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent,
-                                                AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal,
-                                                -> Icons.Filled.Refresh
-                                                AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry -> {
-                                                    Icons.Filled.Shuffle
-                                                }
-                                                AuroraLibraryPinnedHeaderMenuItem.ImportEpub -> {
-                                                    Icons.Filled.Add
-                                                }
-                                                AuroraLibraryPinnedHeaderMenuItem.ImportFolder -> {
-                                                    Icons.Filled.Add
-                                                }
-                                            },
-                                            onClick = {
-                                                when (item) {
-                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent -> {
-                                                        onRefreshCurrent()
-                                                    }
-                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal -> {
-                                                        onRefreshGlobal()
-                                                    }
+                                eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
+                                    onClick = onFilterClick,
+                                    icon = Icons.Filled.FilterList,
+                                    contentDescription = null,
+                                    isActive = hasActiveFilters,
+                                    hazeState = homeHazeState,
+                                )
+                                androidx.compose.foundation.layout.Box {
+                                    eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
+                                        onClick = {
+                                            showMenu = true
+                                        },
+                                        icon = Icons.Filled.MoreVert,
+                                        contentDescription = null,
+                                        hazeState = homeHazeState,
+                                    )
+                                    AuroraEntryDropdownMenu(
+                                        expanded = showMenu,
+                                        onDismissRequest = { showMenu = false },
+                                    ) {
+                                        auroraLibraryPinnedHeaderMenuItems(
+                                            includeImportEpub = onImportEpub != null,
+                                            includeImportFolder = onImportFolder != null,
+                                            includeRefresh = includeRefresh,
+                                        ).forEach { item ->
+                                            AuroraEntryDropdownMenuItem(
+                                                text = when (item) {
+                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent ->
+                                                        stringResource(MR.strings.action_update_library)
+                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal ->
+                                                        stringResource(MR.strings.pref_category_library_update)
+                                                    AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry ->
+                                                        stringResource(MR.strings.action_open_random_manga)
+                                                    AuroraLibraryPinnedHeaderMenuItem.ImportEpub ->
+                                                        stringResource(AYMR.strings.novel_library_import_epub)
+                                                    AuroraLibraryPinnedHeaderMenuItem.ImportFolder ->
+                                                        stringResource(AYMR.strings.novel_library_import_folder)
+                                                },
+                                                leadingIcon = when (item) {
+                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent,
+                                                    AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal,
+                                                    -> Icons.Filled.Refresh
                                                     AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry -> {
-                                                        onOpenRandomEntry()
+                                                        Icons.Filled.Shuffle
                                                     }
                                                     AuroraLibraryPinnedHeaderMenuItem.ImportEpub -> {
-                                                        onImportEpub?.invoke()
+                                                        Icons.Filled.Add
                                                     }
                                                     AuroraLibraryPinnedHeaderMenuItem.ImportFolder -> {
-                                                        onImportFolder?.invoke()
+                                                        Icons.Filled.Add
                                                     }
-                                                }
-                                                showMenu = false
-                                            },
-                                        )
+                                                },
+                                                onClick = {
+                                                    when (item) {
+                                                        AuroraLibraryPinnedHeaderMenuItem.RefreshCurrent -> {
+                                                            onRefreshCurrent()
+                                                        }
+                                                        AuroraLibraryPinnedHeaderMenuItem.RefreshGlobal -> {
+                                                            onRefreshGlobal()
+                                                        }
+                                                        AuroraLibraryPinnedHeaderMenuItem.OpenRandomEntry -> {
+                                                            onOpenRandomEntry()
+                                                        }
+                                                        AuroraLibraryPinnedHeaderMenuItem.ImportEpub -> {
+                                                            onImportEpub?.invoke()
+                                                        }
+                                                        AuroraLibraryPinnedHeaderMenuItem.ImportFolder -> {
+                                                            onImportFolder?.invoke()
+                                                        }
+                                                    }
+                                                    showMenu = false
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -3178,12 +3219,14 @@ private fun AuroraLibraryPinnedHeader(
                         sections = sections,
                         selectedSectionIndex = selectedSectionIndex,
                         onSectionSelected = onSectionSelected,
+                        readAll = readAll,
+                        onReadAllChange = onReadAllChange,
                     )
                 }
             }
         }
 
-        if (showCategories && categories.isNotEmpty()) {
+        if (!showingAll && showCategories && categories.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             AuroraLibraryCategoryTabs(
                 categories = categories,
@@ -3215,6 +3258,8 @@ private fun WatchReadSelector(
     sections: List<AnimeLibraryTab.Section>,
     selectedSectionIndex: Int,
     onSectionSelected: (Int) -> Unit,
+    readAll: Boolean,
+    onReadAllChange: (Boolean) -> Unit,
 ) {
     val groups = sections.map { it.libraryGroup() }.distinct()
     val selectedGroup = sections.getOrNull(selectedSectionIndex)?.libraryGroup() ?: return
@@ -3258,10 +3303,14 @@ private fun WatchReadSelector(
         }
 
         if (selectedGroup == LibraryGroup.Read && readIndices.size > 1) {
+            val allTab = TabContent(titleRes = MR.strings.all, content = { _, _ -> })
             AuroraTabRow(
-                tabs = readIndices.map { tabs[it] }.toImmutableList(),
-                selectedIndex = readIndices.indexOf(selectedSectionIndex),
-                onTabSelected = { onSectionSelected(readIndices[it]) },
+                tabs = (listOf(allTab) + readIndices.map { tabs[it] }).toImmutableList(),
+                selectedIndex = if (readAll) 0 else readIndices.indexOf(selectedSectionIndex) + 1,
+                onTabSelected = { index ->
+                    onReadAllChange(index == 0)
+                    if (index > 0) onSectionSelected(readIndices[index - 1])
+                },
                 scrollable = false,
                 compact = true,
                 horizontalPadding = 0.dp,
