@@ -381,6 +381,7 @@ data object MangaLibraryTab : Tab {
             }
             is MangaLibraryScreenModel.Dialog.ChangeCategory -> {
                 ChangeCategoryDialog(
+                    typeLabel = "Manga only",
                     initialSelection = dialog.initialSelection,
                     onDismissRequest = onDismissRequest,
                     onEditCategories = {

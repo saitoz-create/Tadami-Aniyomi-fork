@@ -285,6 +285,7 @@ class MangaScreen(
             null -> {}
             is MangaScreenModel.Dialog.ChangeCategory -> {
                 ChangeCategoryDialog(
+                    typeLabel = "Manga only",
                     initialSelection = dialog.initialSelection,
                     onDismissRequest = onDismissRequest,
                     onEditCategories = {

@@ -114,6 +114,7 @@ fun Screen.mangaHistoryTab(
                 }
                 is MangaHistoryScreenModel.Dialog.ChangeCategory -> {
                     ChangeCategoryDialog(
+                        typeLabel = "Manga only",
                         initialSelection = dialog.initialSelection,
                         onDismissRequest = onDismissRequest,
                         onEditCategories = {

@@ -1598,6 +1598,15 @@ fun MangaScreenAuroraImpl(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false },
                     ) {
+                        if (onEditCategoryClicked != null) {
+                            AuroraEntryDropdownMenuItem(
+                                text = stringResource(MR.strings.action_edit_categories),
+                                onClick = {
+                                    onEditCategoryClicked()
+                                    showMenu = false
+                                },
+                            )
+                        }
                         val downloadedChapters = remember(chapters) {
                             chapters.filterIsInstance<ChapterList.Item>().count { it.isDownloaded }
                         }

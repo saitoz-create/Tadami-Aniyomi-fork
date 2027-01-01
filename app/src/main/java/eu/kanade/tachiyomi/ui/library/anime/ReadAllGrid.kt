@@ -2,22 +2,24 @@ package eu.kanade.tachiyomi.ui.library.anime
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.presentation.category.components.SharedCategories
 import eu.kanade.presentation.entries.components.ItemCover
 import eu.kanade.presentation.library.novel.NovelLibraryItem
 import eu.kanade.presentation.theme.AuroraTheme
@@ -39,6 +42,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
+import androidx.compose.foundation.lazy.items as rowItems
 
 private data class ReadAllEntry(
     val key: String,
@@ -58,19 +62,22 @@ internal data class ReadAllGroup(
 internal fun buildReadAllGroups(
     mangaState: MangaLibraryScreenModel.State,
     novelState: NovelLibraryScreenModel.State,
-    defaultName: String,
+    sharedNames: Set<String>,
 ): List<ReadAllGroup> {
-    fun key(category: Category) =
-        (if (category.isSystemCategory) defaultName else category.name).trim()
+    // Only shared categories appear in "All".
+    val sharedKeys = SharedCategories.keys(sharedNames)
+    fun key(category: Category) = category.name.trim()
 
     val groups = LinkedHashMap<String, ReadAllGroup>()
     mangaState.categories.forEachIndexed { page, category ->
         val name = key(category)
+        if (SharedCategories.key(name) !in sharedKeys) return@forEachIndexed
         val old = groups[name.lowercase()] ?: ReadAllGroup(name, emptyList(), emptyList())
         groups[name.lowercase()] = old.copy(manga = old.manga + mangaState.getLibraryItemsByPage(page))
     }
     novelState.categories.forEachIndexed { page, category ->
         val name = key(category)
+        if (SharedCategories.key(name) !in sharedKeys) return@forEachIndexed
         val old = groups[name.lowercase()] ?: ReadAllGroup(name, emptyList(), emptyList())
         groups[name.lowercase()] = old.copy(novels = old.novels + novelState.getLibraryItemsByPage(page))
     }
@@ -86,6 +93,14 @@ internal fun ReadAllGrid(
     categoryNames: List<String>,
     selectedCategory: String?,
     onSelectCategory: (String?) -> Unit,
+    selection: Set<String>,
+    onSelectionChange: (Set<String>) -> Unit,
+    selectionBar: @Composable (
+        List<MangaLibraryItem>,
+        List<NovelLibraryItem>,
+        () -> Unit,
+        Modifier,
+    ) -> Unit,
     contentPadding: PaddingValues,
     onOpenManga: (Long) -> Unit,
     onOpenMangaSeries: (Long) -> Unit,
@@ -131,7 +146,7 @@ internal fun ReadAllGrid(
 
     val colors = AuroraTheme.colors
 
-    if (entries.isEmpty() && categoryNames.size <= 1) {
+    if (entries.isEmpty() && categoryNames.isEmpty()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -143,6 +158,16 @@ internal fun ReadAllGrid(
         return
     }
 
+    val selectedKeys = entries.map { it.key }.filter { it in selection }.toSet()
+    // A search can hide every selected title; drop the selection so the bottom bar returns.
+    LaunchedEffect(selectedKeys.isEmpty()) {
+        if (selectedKeys.isEmpty() && selection.isNotEmpty()) onSelectionChange(emptySet())
+    }
+    val toggle: (String) -> Unit = { key ->
+        onSelectionChange(if (key in selection) selection - key else selection + key)
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 104.dp),
         modifier = Modifier
@@ -152,7 +177,7 @@ internal fun ReadAllGrid(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (categoryNames.size > 1) {
+        if (categoryNames.isNotEmpty()) {
             item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowItems(listOf<String?>(null) + categoryNames) { name ->
@@ -174,7 +199,17 @@ internal fun ReadAllGrid(
             }
         }
         items(entries, key = { it.key }) { entry ->
-            Column(modifier = Modifier.clickable(onClick = entry.onClick)) {
+            Column(
+                modifier = Modifier
+                    .background(
+                        if (entry.key in selection) colors.accent.copy(alpha = 0.35f) else Color.Transparent,
+                        RoundedCornerShape(8.dp),
+                    )
+                    .combinedClickable(
+                        onClick = { if (selectedKeys.isEmpty()) entry.onClick() else toggle(entry.key) },
+                        onLongClick = { toggle(entry.key) },
+                    ),
+            ) {
                 Box {
                     ItemCover.Book(
                         data = entry.cover,
@@ -203,5 +238,16 @@ internal fun ReadAllGrid(
                 )
             }
         }
+    }
+    if (selectedKeys.isNotEmpty()) {
+        selectionBar(
+            manga.distinctBy { it.id }.filter { "manga-${it.id}" in selectedKeys },
+            novels.distinctBy { it.id }.filter { "novel-${it.id}" in selectedKeys },
+            { onSelectionChange(entries.map { it.key }.toSet()) },
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding(),
+        )
+    }
     }
 }

@@ -19,8 +19,11 @@ Functionality first, custom design later. Long-term project. No DRM or paywall b
 - Tabs no longer vanish when libraries are empty
 
 ## Next
-1. Check step 7 on phone: dim then bright opening; category row in Read "All" (same names merged).
-2. Step 8: create, rename and delete Read categories for manga and novels together (Watch keeps its own). All still lacks filters and multi-select.
+1. Check step 8 on phone: opening picture; long press in Read "All"; category sets; "Edit categories" in library and title menus.
+2. All still lacks filters and "add to series".
+
+## Category sets
+Watch (anime), Shared (All, Manga, Novels), Manga only, Novels only. A shared category is a same-named pair in both databases, listed in preference `ananda_shared_categories`. Edit shared ones only from All (renaming in Tadami's Settings screens unshares them).
 
 ## Later plan
 - Library: search across Watch and Read; last 5 opened per tab (library titles, one per title, tap resumes, long press details, follows All/Manga/Novels); Mihon-style duplicate dialog (Replace, Add anyway, Cancel)

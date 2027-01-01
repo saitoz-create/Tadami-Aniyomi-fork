@@ -358,6 +358,7 @@ data class BrowseNovelSourceScreen(
                 }
                 is BrowseNovelSourceScreenModel.Dialog.ChangeNovelCategory -> {
                     ChangeCategoryDialog(
+                        typeLabel = "Novels only",
                         initialSelection = dialog.initialSelection,
                         onDismissRequest = onDismissRequest,
                         onEditCategories = {

@@ -1032,6 +1032,7 @@ class NovelScreen(
             }
             is NovelScreenModel.Dialog.ChangeCategory -> {
                 ChangeCategoryDialog(
+                    typeLabel = "Novels only",
                     initialSelection = dialog.initialSelection,
                     onDismissRequest = {
                         if (screenModel.isFromChangeCategory) {

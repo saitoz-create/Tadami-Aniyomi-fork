@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -128,7 +129,10 @@ import dev.chrisbanes.haze.hazeSource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.UserProfilePreferences
 import eu.kanade.domain.ui.model.EInkProfile
+import eu.kanade.presentation.category.components.CategoryEditorDialog
+import eu.kanade.presentation.category.components.CategorySet
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
+import eu.kanade.presentation.category.components.SharedCategories
 import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.components.AURORA_TAB_LEADING_STIFFNESS
 import eu.kanade.presentation.components.AuroraTabRow
@@ -243,12 +247,12 @@ import tachiyomi.source.local.entries.novel.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
-import java.text.NumberFormat
-import java.util.Locale
 import eu.kanade.presentation.library.anime.components.AddToSeriesDialog as AnimeAddToSeriesDialog
 import eu.kanade.presentation.library.anime.components.CreateSeriesDialog as AnimeCreateSeriesDialog
 import eu.kanade.presentation.library.manga.components.AddToSeriesDialog as MangaAddToSeriesDialog
 import tachiyomi.domain.items.novelchapter.model.NovelChapter as DomainNovelChapter
+import java.text.NumberFormat
+import java.util.Locale
 
 data object AnimeLibraryTab : Tab {
 
@@ -264,6 +268,7 @@ data object AnimeLibraryTab : Tab {
     // Ananda: true while "All" is picked in the Read row.
     private var readAll by mutableStateOf(false)
     private var readAllCategory by mutableStateOf<String?>(null)
+    private var readAllSelection by mutableStateOf(emptySet<String>())
 
     /** One-shot restore of the persisted section on the first composition after process death. */
     private var lastAuroraSectionRestored = false
@@ -987,11 +992,9 @@ data object AnimeLibraryTab : Tab {
                 if (readAll && showMangaSection && showNovelSection) {
                     val allMangaState by mangaStateHolder
                     val allNovelState by novelStateHolder
-                    val groups = buildReadAllGroups(
-                        allMangaState,
-                        allNovelState,
-                        stringResource(MR.strings.label_default),
-                    )
+                    val sharedNames by remember { SharedCategories.preference.changes() }
+                        .collectAsState(SharedCategories.preference.get())
+                    val groups = buildReadAllGroups(allMangaState, allNovelState, sharedNames)
                     val group = groups.find { it.name == readAllCategory }
                     return@TabContent ReadAllGrid(
                         isLoading = allMangaState.isLoading || allNovelState.isLoading,
@@ -1000,6 +1003,23 @@ data object AnimeLibraryTab : Tab {
                         categoryNames = groups.map { it.name },
                         selectedCategory = group?.name,
                         onSelectCategory = { readAllCategory = it },
+                        selection = readAllSelection,
+                        onSelectionChange = { readAllSelection = it },
+                        selectionBar = { selectedManga, selectedNovels, selectAll, modifier ->
+                            ReadAllSelectionBar(
+                                manga = selectedManga,
+                                novels = selectedNovels,
+                                mangaModel = mangaScreenModel,
+                                novelModel = novelScreenModel,
+                                onSelectAll = selectAll,
+                                onDone = { readAllSelection = emptySet() },
+                                onUpdateManga = onUpdateSelectedManga,
+                                onUpdateNovel = onUpdateSelectedNovel,
+                                onMigrateManga = { navigator.push(MigrationConfigScreen(it)) },
+                                onMigrateNovel = { navigator.push(NovelMigrationConfigScreen(it)) },
+                                modifier = modifier,
+                            )
+                        },
                         contentPadding = contentPadding,
                         onOpenManga = { navigator.push(MangaScreen(it)) },
                         onOpenMangaSeries = { navigator.push(MangaSeriesScreen(it)) },
@@ -1120,11 +1140,9 @@ data object AnimeLibraryTab : Tab {
                 if (readAll && showMangaSection && showNovelSection) {
                     val allMangaState by mangaStateHolder
                     val allNovelState by novelStateHolder
-                    val groups = buildReadAllGroups(
-                        allMangaState,
-                        allNovelState,
-                        stringResource(MR.strings.label_default),
-                    )
+                    val sharedNames by remember { SharedCategories.preference.changes() }
+                        .collectAsState(SharedCategories.preference.get())
+                    val groups = buildReadAllGroups(allMangaState, allNovelState, sharedNames)
                     val group = groups.find { it.name == readAllCategory }
                     return@TabContent ReadAllGrid(
                         isLoading = allMangaState.isLoading || allNovelState.isLoading,
@@ -1133,6 +1151,23 @@ data object AnimeLibraryTab : Tab {
                         categoryNames = groups.map { it.name },
                         selectedCategory = group?.name,
                         onSelectCategory = { readAllCategory = it },
+                        selection = readAllSelection,
+                        onSelectionChange = { readAllSelection = it },
+                        selectionBar = { selectedManga, selectedNovels, selectAll, modifier ->
+                            ReadAllSelectionBar(
+                                manga = selectedManga,
+                                novels = selectedNovels,
+                                mangaModel = mangaScreenModel,
+                                novelModel = novelScreenModel,
+                                onSelectAll = selectAll,
+                                onDone = { readAllSelection = emptySet() },
+                                onUpdateManga = onUpdateSelectedManga,
+                                onUpdateNovel = onUpdateSelectedNovel,
+                                onMigrateManga = { navigator.push(MigrationConfigScreen(it)) },
+                                onMigrateNovel = { navigator.push(NovelMigrationConfigScreen(it)) },
+                                modifier = modifier,
+                            )
+                        },
                         contentPadding = contentPadding,
                         onOpenManga = { navigator.push(MangaScreen(it)) },
                         onOpenMangaSeries = { navigator.push(MangaSeriesScreen(it)) },
@@ -1522,6 +1557,11 @@ data object AnimeLibraryTab : Tab {
         // Ananda: "All" is on screen.
         val isReadAll = readAll && showMangaSection && showNovelSection &&
             (auroraCurrentSection == Section.Manga || auroraCurrentSection == Section.Novel)
+        // Ananda: the "Edit categories" window opened from the library menu.
+        var editingCategories by remember { mutableStateOf<CategorySet?>(null) }
+        editingCategories?.let { set ->
+            CategoryEditorDialog(set = set, onDismissRequest = { editingCategories = null })
+        }
         val searchReadAll: (String?) -> Unit = { query ->
             mangaScreenModel.search(query)
             novelScreenModel?.search(query)
@@ -1727,13 +1767,12 @@ data object AnimeLibraryTab : Tab {
                 }
             }
         }
-        val readAllDefaultName = stringResource(MR.strings.label_default)
         val onAuroraOpenRandom: () -> Unit = {
             if (isReadAll) {
                 val group = buildReadAllGroups(
                     mangaStateHolder.value,
                     novelStateHolder.value,
-                    readAllDefaultName,
+                    SharedCategories.preference.get(),
                 ).find { it.name == readAllCategory }
                 val manga = (group?.manga ?: mangaStateHolder.value.items).distinctBy { it.id }
                 val novels = (group?.novels ?: novelStateHolder.value.items).distinctBy { it.id }
@@ -2167,9 +2206,24 @@ data object AnimeLibraryTab : Tab {
                                     // H18-refined: currentPage keeps the pill highlight in sync
                                     // with the sliding posters (settledPage lagged them).
                                     readAll = readAll && showMangaSection && showNovelSection,
+                                    onEditCategories = when {
+                                        isReadAll -> {
+                                            { editingCategories = CategorySet.Shared }
+                                        }
+                                        auroraCurrentSection == Section.Manga -> {
+                                            { editingCategories = CategorySet.Manga }
+                                        }
+                                        auroraCurrentSection == Section.Novel -> {
+                                            { editingCategories = CategorySet.Novel }
+                                        }
+                                        else -> null
+                                    },
                                     onReadAllChange = { selected ->
                                         // Start clean, so a hidden search never carries over.
-                                        if (selected != readAll) searchReadAll(null)
+                                        if (selected != readAll) {
+                                            searchReadAll(null)
+                                            readAllSelection = emptySet()
+                                        }
                                         readAll = selected
                                     },
                                     selectedSectionIndex = auroraPagerState.currentPage.coerceIn(
@@ -2412,6 +2466,7 @@ data object AnimeLibraryTab : Tab {
             }
             is MangaLibraryScreenModel.Dialog.ChangeCategory -> {
                 ChangeCategoryDialog(
+                    typeLabel = "Manga only",
                     initialSelection = dialog.initialSelection,
                     onDismissRequest = onDismissMangaRequest,
                     onEditCategories = {
@@ -2466,6 +2521,7 @@ data object AnimeLibraryTab : Tab {
                 }
                 is NovelLibraryScreenModel.Dialog.ChangeCategory -> {
                     ChangeCategoryDialog(
+                        typeLabel = "Novels only",
                         initialSelection = dialog.initialSelection,
                         onDismissRequest = activeNovelScreenModel::closeDialog,
                         onEditCategories = {
@@ -2631,9 +2687,12 @@ data object AnimeLibraryTab : Tab {
                 }
             }
         }
-        LaunchedEffect(currentSelectionMode, currentSectionDialog, currentSection, isAurora) {
-            HomeScreen.showBottomNav(!currentSelectionMode)
+        val isReadAllSelecting = isReadAll && readAllSelection.isNotEmpty()
+        BackHandler(enabled = isReadAllSelecting) { readAllSelection = emptySet() }
+        LaunchedEffect(currentSelectionMode, currentSectionDialog, currentSection, isAurora, isReadAllSelecting) {
+            HomeScreen.showBottomNav(!currentSelectionMode && !isReadAllSelecting)
         }
+
 
         LaunchedEffect(isLoading) {
             if (!isLoading) {
@@ -2948,6 +3007,7 @@ private fun AuroraLibraryPinnedHeader(
     sections: List<AnimeLibraryTab.Section>,
     readAll: Boolean,
     onReadAllChange: (Boolean) -> Unit,
+    onEditCategories: (() -> Unit)?,
     selectedSectionIndex: Int,
     onSectionSelected: (Int) -> Unit,
     searchQuery: String?,
@@ -3215,6 +3275,15 @@ private fun AuroraLibraryPinnedHeader(
                                     expanded = showMenu,
                                     onDismissRequest = { showMenu = false },
                                 ) {
+                                    if (onEditCategories != null) {
+                                        AuroraEntryDropdownMenuItem(
+                                            text = stringResource(MR.strings.action_edit_categories),
+                                            onClick = {
+                                                onEditCategories()
+                                                showMenu = false
+                                            },
+                                        )
+                                    }
                                     auroraLibraryPinnedHeaderMenuItems(
                                         includeImportEpub = onImportEpub != null,
                                         includeImportFolder = onImportFolder != null,

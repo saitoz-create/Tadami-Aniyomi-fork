@@ -18,8 +18,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -711,23 +709,18 @@ class MainActivity : BaseActivity() {
                 }
             }
 
-            // Ananda: dim picture while starting, then the bright one, then the app.
+            // Ananda: the dim picture stays while starting, then the app.
             if (showIntro) {
-                var brighten by remember { mutableStateOf(false) }
                 LaunchedEffect(migrationReady.value) {
                     if (migrationReady.value) {
-                        delay(ANANDA_DIM_DURATION)
-                        brighten = true
-                        delay(ANANDA_BRIGHT_DURATION)
+                        delay(ANANDA_INTRO_DURATION)
                         showIntro = false
                     }
                 }
-                val brightAlpha by animateFloatAsState(
-                    targetValue = if (brighten) 1f else 0f,
-                    animationSpec = tween(durationMillis = 200),
-                    label = "anandaIntro",
-                )
-                Box(
+                Image(
+                    painter = painterResource(R.drawable.ananda_splash_dim),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
                         // Swallow touches so hidden buttons cannot be pressed.
@@ -738,21 +731,7 @@ class MainActivity : BaseActivity() {
                                 }
                             }
                         },
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ananda_splash_dim),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Image(
-                        painter = painterResource(R.drawable.ananda_splash),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        alpha = brightAlpha,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                )
             }
         }
 
@@ -1256,6 +1235,5 @@ internal fun resolveMainActivityWindowBackgroundArgb(
 }
 
 // Splash screen
-private const val ANANDA_DIM_DURATION = 600L // ms
-private const val ANANDA_BRIGHT_DURATION = 600L // ms
+private const val ANANDA_INTRO_DURATION = 500L // ms
 private const val MIGRATION_STARTUP_TIMEOUT = 15_000L // ms

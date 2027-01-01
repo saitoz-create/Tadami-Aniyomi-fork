@@ -376,6 +376,7 @@ data class BrowseMangaSourceScreen(
             }
             is BrowseMangaSourceScreenModel.Dialog.ChangeMangaCategory -> {
                 ChangeCategoryDialog(
+                    typeLabel = "Manga only",
                     initialSelection = dialog.initialSelection,
                     onDismissRequest = onDismissRequest,
                     onEditCategories = {

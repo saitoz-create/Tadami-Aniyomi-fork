@@ -199,6 +199,8 @@ fun ChangeCategoryDialog(
     onDismissRequest: () -> Unit,
     onEditCategories: () -> Unit,
     onConfirm: (List<Long>, List<Long>) -> Unit,
+    // Ananda: "Manga only" / "Novels only" turns on the Shared headings.
+    typeLabel: String? = null,
 ) {
     if (initialSelection.isEmpty()) {
         AlertDialog(
@@ -261,7 +263,16 @@ fun ChangeCategoryDialog(
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             ) {
-                selection.forEach { checkbox ->
+                val sharedKeys = if (typeLabel == null) emptySet() else SharedCategories.keys()
+                val (shared, own) = selection.partition {
+                    SharedCategories.key(it.value.name) in sharedKeys
+                }
+                (shared + own).forEach { checkbox ->
+                    if (typeLabel != null && checkbox == shared.firstOrNull()) {
+                        Text(text = "Shared", style = MaterialTheme.typography.titleSmall)
+                    } else if (typeLabel != null && checkbox == own.firstOrNull()) {
+                        Text(text = typeLabel, style = MaterialTheme.typography.titleSmall)
+                    }
                     val onChange: (CheckboxState<Category>) -> Unit = {
                         val index = selection.indexOf(it)
                         if (index != -1) {
