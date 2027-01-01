@@ -263,6 +263,7 @@ data object AnimeLibraryTab : Tab {
 
     // Ananda: true while "All" is picked in the Read row.
     private var readAll by mutableStateOf(false)
+    private var readAllCategory by mutableStateOf<String?>(null)
 
     /** One-shot restore of the persisted section on the first composition after process death. */
     private var lastAuroraSectionRestored = false
@@ -986,10 +987,19 @@ data object AnimeLibraryTab : Tab {
                 if (readAll && showMangaSection && showNovelSection) {
                     val allMangaState by mangaStateHolder
                     val allNovelState by novelStateHolder
+                    val groups = buildReadAllGroups(
+                        allMangaState,
+                        allNovelState,
+                        stringResource(MR.strings.label_default),
+                    )
+                    val group = groups.find { it.name == readAllCategory }
                     return@TabContent ReadAllGrid(
                         isLoading = allMangaState.isLoading || allNovelState.isLoading,
-                        manga = allMangaState.items,
-                        novels = allNovelState.items,
+                        manga = group?.manga ?: allMangaState.items,
+                        novels = group?.novels ?: allNovelState.items,
+                        categoryNames = groups.map { it.name },
+                        selectedCategory = group?.name,
+                        onSelectCategory = { readAllCategory = it },
                         contentPadding = contentPadding,
                         onOpenManga = { navigator.push(MangaScreen(it)) },
                         onOpenMangaSeries = { navigator.push(MangaSeriesScreen(it)) },
@@ -1110,10 +1120,19 @@ data object AnimeLibraryTab : Tab {
                 if (readAll && showMangaSection && showNovelSection) {
                     val allMangaState by mangaStateHolder
                     val allNovelState by novelStateHolder
+                    val groups = buildReadAllGroups(
+                        allMangaState,
+                        allNovelState,
+                        stringResource(MR.strings.label_default),
+                    )
+                    val group = groups.find { it.name == readAllCategory }
                     return@TabContent ReadAllGrid(
                         isLoading = allMangaState.isLoading || allNovelState.isLoading,
-                        manga = allMangaState.items,
-                        novels = allNovelState.items,
+                        manga = group?.manga ?: allMangaState.items,
+                        novels = group?.novels ?: allNovelState.items,
+                        categoryNames = groups.map { it.name },
+                        selectedCategory = group?.name,
+                        onSelectCategory = { readAllCategory = it },
                         contentPadding = contentPadding,
                         onOpenManga = { navigator.push(MangaScreen(it)) },
                         onOpenMangaSeries = { navigator.push(MangaSeriesScreen(it)) },
@@ -1708,10 +1727,16 @@ data object AnimeLibraryTab : Tab {
                 }
             }
         }
+        val readAllDefaultName = stringResource(MR.strings.label_default)
         val onAuroraOpenRandom: () -> Unit = {
             if (isReadAll) {
-                val manga = mangaStateHolder.value.items.distinctBy { it.id }
-                val novels = novelStateHolder.value.items.distinctBy { it.id }
+                val group = buildReadAllGroups(
+                    mangaStateHolder.value,
+                    novelStateHolder.value,
+                    readAllDefaultName,
+                ).find { it.name == readAllCategory }
+                val manga = (group?.manga ?: mangaStateHolder.value.items).distinctBy { it.id }
+                val novels = (group?.novels ?: novelStateHolder.value.items).distinctBy { it.id }
                 val all = buildList<Any> {
                     addAll(manga)
                     addAll(novels)

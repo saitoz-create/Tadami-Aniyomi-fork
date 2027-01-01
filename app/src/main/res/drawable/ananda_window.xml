@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ananda: shown from the tap until the app draws (Android 11 and older). -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ananda_splash_dim"
+    android:gravity="fill" />

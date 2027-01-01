@@ -19,8 +19,8 @@ Functionality first, custom design later. Long-term project. No DRM or paywall b
 - Tabs no longer vanish when libraries are empty
 
 ## Next
-1. Check step 6 on phone: opening picture, search and menu in Read "All". All still lacks filters, categories and multi-select.
-2. Shared Read categories (Watch keeps its own set; categories are user-made).
+1. Check step 7 on phone: dim then bright opening; category row in Read "All" (same names merged).
+2. Step 8: create, rename and delete Read categories for manga and novels together (Watch keeps its own). All still lacks filters and multi-select.
 
 ## Later plan
 - Library: search across Watch and Read; last 5 opened per tab (library titles, one per title, tap resumes, long press details, follows All/Manga/Novels); Mihon-style duplicate dialog (Replace, Add anyway, Cancel)

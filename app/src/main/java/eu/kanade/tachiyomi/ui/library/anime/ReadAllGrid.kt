@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +30,12 @@ import eu.kanade.presentation.entries.components.ItemCover
 import eu.kanade.presentation.library.novel.NovelLibraryItem
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
+import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryScreenModel
+import eu.kanade.tachiyomi.ui.library.novel.NovelLibraryScreenModel
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.entries.manga.model.asMangaCover
 import tachiyomi.domain.entries.novel.model.asNovelCover
+import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -41,12 +48,44 @@ private data class ReadAllEntry(
     val onClick: () -> Unit,
 )
 
+/** Manga and novel categories that share a name, shown as one. */
+internal data class ReadAllGroup(
+    val name: String,
+    val manga: List<MangaLibraryItem>,
+    val novels: List<NovelLibraryItem>,
+)
+
+internal fun buildReadAllGroups(
+    mangaState: MangaLibraryScreenModel.State,
+    novelState: NovelLibraryScreenModel.State,
+    defaultName: String,
+): List<ReadAllGroup> {
+    fun key(category: Category) =
+        (if (category.isSystemCategory) defaultName else category.name).trim()
+
+    val groups = LinkedHashMap<String, ReadAllGroup>()
+    mangaState.categories.forEachIndexed { page, category ->
+        val name = key(category)
+        val old = groups[name.lowercase()] ?: ReadAllGroup(name, emptyList(), emptyList())
+        groups[name.lowercase()] = old.copy(manga = old.manga + mangaState.getLibraryItemsByPage(page))
+    }
+    novelState.categories.forEachIndexed { page, category ->
+        val name = key(category)
+        val old = groups[name.lowercase()] ?: ReadAllGroup(name, emptyList(), emptyList())
+        groups[name.lowercase()] = old.copy(novels = old.novels + novelState.getLibraryItemsByPage(page))
+    }
+    return groups.values.toList()
+}
+
 /** Ananda: manga and novels together in one grid, sorted A-Z. */
 @Composable
 internal fun ReadAllGrid(
     isLoading: Boolean,
     manga: List<MangaLibraryItem>,
     novels: List<NovelLibraryItem>,
+    categoryNames: List<String>,
+    selectedCategory: String?,
+    onSelectCategory: (String?) -> Unit,
     contentPadding: PaddingValues,
     onOpenManga: (Long) -> Unit,
     onOpenMangaSeries: (Long) -> Unit,
@@ -92,7 +131,7 @@ internal fun ReadAllGrid(
 
     val colors = AuroraTheme.colors
 
-    if (entries.isEmpty()) {
+    if (entries.isEmpty() && categoryNames.size <= 1) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -113,6 +152,27 @@ internal fun ReadAllGrid(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (categoryNames.size > 1) {
+            item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowItems(listOf<String?>(null) + categoryNames) { name ->
+                        val selected = name == selectedCategory
+                        Text(
+                            text = name ?: stringResource(MR.strings.all),
+                            color = if (selected) Color.White else colors.textPrimary,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (selected) colors.accent else colors.textPrimary.copy(alpha = 0.1f),
+                                )
+                                .clickable { onSelectCategory(name) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
         items(entries, key = { it.key }) { entry ->
             Column(modifier = Modifier.clickable(onClick = entry.onClick)) {
                 Box {

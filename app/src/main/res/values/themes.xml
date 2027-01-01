@@ -893,8 +893,9 @@
 
     <!--== Splash Theme ==-->
     <style name="Theme.Tachiyomi.SplashScreen" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
-        <item name="windowSplashScreenBackground">#0B0220</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ananda_splash_icon</item>
+        <item name="windowSplashScreenBackground">#02000A</item>
+        <item name="android:windowBackground">@drawable/ananda_window</item>
         <item name="postSplashScreenTheme">@style/Theme.Tachiyomi</item>
 
         <item name="android:statusBarColor">@android:color/transparent</item>

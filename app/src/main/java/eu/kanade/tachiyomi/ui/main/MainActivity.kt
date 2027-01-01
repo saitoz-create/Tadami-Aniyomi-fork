@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.main
 
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Application
 import android.app.SearchManager
@@ -11,7 +10,6 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -20,6 +18,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -56,12 +56,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.core.animation.doOnEnd
 import androidx.core.net.toUri
-import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.util.Consumer
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
-import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -211,7 +208,7 @@ class MainActivity : BaseActivity() {
         val isLaunch = savedInstanceState == null
 
         // Prevent splash screen showing up on configuration changes
-        val splashScreen = if (isLaunch) installSplashScreen() else null
+        if (isLaunch) installSplashScreen()
 
         super.onCreate(savedInstanceState)
 
@@ -714,18 +711,23 @@ class MainActivity : BaseActivity() {
                 }
             }
 
-            // Ananda: full-screen opening picture, drawn over the app while it starts.
+            // Ananda: dim picture while starting, then the bright one, then the app.
             if (showIntro) {
+                var brighten by remember { mutableStateOf(false) }
                 LaunchedEffect(migrationReady.value) {
                     if (migrationReady.value) {
-                        delay(ANANDA_INTRO_DURATION)
+                        delay(ANANDA_DIM_DURATION)
+                        brighten = true
+                        delay(ANANDA_BRIGHT_DURATION)
                         showIntro = false
                     }
                 }
-                Image(
-                    painter = painterResource(R.drawable.ananda_splash),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                val brightAlpha by animateFloatAsState(
+                    targetValue = if (brighten) 1f else 0f,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "anandaIntro",
+                )
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         // Swallow touches so hidden buttons cannot be pressed.
@@ -736,16 +738,23 @@ class MainActivity : BaseActivity() {
                                 }
                             }
                         },
-                )
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ananda_splash_dim),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Image(
+                        painter = painterResource(R.drawable.ananda_splash),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alpha = brightAlpha,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
-
-        val startTime = System.currentTimeMillis()
-        splashScreen?.setKeepOnScreenCondition {
-            val elapsed = System.currentTimeMillis() - startTime
-            (!ready || !migrationReady.value) && elapsed <= SPLASH_MAX_DURATION
-        }
-        setSplashScreenExitAnimation(splashScreen)
 
         if (isLaunch && libraryPreferences.autoClearItemCache().get()) {
             lifecycleScope.launchIO {
@@ -953,50 +962,6 @@ class MainActivity : BaseActivity() {
         LaunchedEffect(Unit) {
             if (!preferences.shownOnboardingFlow().get() && navigator.lastItem !is OnboardingScreen) {
                 navigator.push(OnboardingScreen())
-            }
-        }
-    }
-
-    /**
-     * Sets custom splash screen exit animation on devices prior to Android 12.
-     *
-     * When custom animation is used, status and navigation bar color will be set to transparent and will be restored
-     * after the animation is finished.
-     */
-    @Suppress("Deprecation")
-    private fun setSplashScreenExitAnimation(splashScreen: SplashScreen?) {
-        val root = findViewById<View>(android.R.id.content)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && splashScreen != null) {
-            window.statusBarColor = Color.TRANSPARENT
-            window.navigationBarColor = Color.TRANSPARENT
-
-            splashScreen.setOnExitAnimationListener { splashProvider ->
-                // For some reason the SplashScreen applies (incorrect) Y translation to the iconView
-                splashProvider.iconView.translationY = 0F
-
-                val activityAnim = ValueAnimator.ofFloat(1F, 0F).apply {
-                    interpolator = LinearOutSlowInInterpolator()
-                    duration = SPLASH_EXIT_ANIM_DURATION
-                    addUpdateListener { va ->
-                        val value = va.animatedValue as Float
-                        root.translationY = value * 16.dpToPx
-                    }
-                }
-
-                val splashAnim = ValueAnimator.ofFloat(1F, 0F).apply {
-                    interpolator = FastOutSlowInInterpolator()
-                    duration = SPLASH_EXIT_ANIM_DURATION
-                    addUpdateListener { va ->
-                        val value = va.animatedValue as Float
-                        splashProvider.view.alpha = value
-                    }
-                    doOnEnd {
-                        splashProvider.remove()
-                    }
-                }
-
-                activityAnim.start()
-                splashAnim.start()
             }
         }
     }
@@ -1291,7 +1256,6 @@ internal fun resolveMainActivityWindowBackgroundArgb(
 }
 
 // Splash screen
-private const val SPLASH_MAX_DURATION = 5000 // ms
-private const val ANANDA_INTRO_DURATION = 1500L // ms
-private const val SPLASH_EXIT_ANIM_DURATION = 400L // ms
+private const val ANANDA_DIM_DURATION = 600L // ms
+private const val ANANDA_BRIGHT_DURATION = 600L // ms
 private const val MIGRATION_STARTUP_TIMEOUT = 15_000L // ms
