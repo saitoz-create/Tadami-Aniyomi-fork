@@ -1988,7 +1988,8 @@ data object AnimeLibraryTab : Tab {
                 // Warm sections never take that path, which is why only the first visit flickered.
                 shouldShowAuroraLibraryFullScreenLoading(isAurora, isLoading) ->
                     LoadingScreen(Modifier.padding(contentPadding))
-                isLibraryEmpty -> {
+                // Aurora draws an empty state inside each section, so the header and its tabs must stay.
+                !isAurora && isLibraryEmpty -> {
                     val handler = LocalUriHandler.current
                     EmptyScreen(
                         stringRes = MR.strings.information_empty_library,
@@ -2086,7 +2087,7 @@ data object AnimeLibraryTab : Tab {
                                     ),
                                     onSectionSelected = { index ->
                                         if (index in auroraTabs.indices && auroraPagerState.currentPage != index) {
-                                            scope.launch { auroraPagerState.scrollToPage(index) }
+                                            scope.launch { auroraPagerState.animateScrollToPage(index) }
                                         }
                                     },
                                     searchQuery = auroraSearchQuery,
