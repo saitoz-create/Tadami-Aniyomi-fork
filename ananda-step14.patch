@@ -1,0 +1,203 @@
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/anime/StremioSource.kt b/app/src/main/java/eu/kanade/tachiyomi/source/anime/StremioSource.kt
+index a8494e2..227532d 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/source/anime/StremioSource.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/source/anime/StremioSource.kt
+@@ -7,6 +7,7 @@ import android.net.Uri
+ import android.widget.Toast
+ import androidx.preference.EditTextPreference
+ import androidx.preference.Preference
++import aniyomi.core.common.torrent.TorrentPreferences
+ import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
+ import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
+ import eu.kanade.tachiyomi.animesource.PreferenceScreen
+@@ -92,9 +93,44 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+             }
+         }.also(screen::addPreference)
+ 
++        addTorrentRow(screen)
+         showAddons(screen, rows)
+     }
+ 
++    private fun addTorrentRow(screen: PreferenceScreen) {
++        val context = screen.context
++        val setting = Injekt.get<TorrentPreferences>().torrServerEnable()
++        fun describe(on: Boolean) = if (on) "On - tap to turn off" else "Off - tap to turn on"
++        val row = Preference(context).apply {
++            isPersistent = false
++            isIconSpaceReserved = false
++            title = "Torrent links"
++            summary = describe(setting.get())
++        }
++        row.setOnPreferenceClickListener {
++            if (setting.get()) {
++                setting.set(false)
++                row.summary = describe(false)
++            } else {
++                AlertDialog.Builder(context)
++                    .setTitle("Turn on torrents?")
++                    .setMessage(
++                        "Other people sharing the same file can see your IP address. Torrents also upload " +
++                            "while you watch and can use a lot of mobile data. Only use them for content " +
++                            "you are allowed to download and share.",
++                    )
++                    .setPositiveButton("Turn on") { _, _ ->
++                        setting.set(true)
++                        row.summary = describe(true)
++                    }
++                    .setNegativeButton("Cancel", null)
++                    .show()
++            }
++            true
++        }
++        screen.addPreference(row)
++    }
++
+     private fun showAddons(screen: PreferenceScreen, rows: MutableList<Preference>) {
+         rows.forEach { screen.removePreference(it) }
+         rows.clear()
+@@ -523,6 +559,7 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+         val type = parts[1]
+         val videoId = parts[2]
+ 
++        val torrentsOn = Injekt.get<TorrentPreferences>().torrServerEnable().get()
+         var torrents = 0
+         var others = 0
+         var failure: String? = null
+@@ -546,12 +583,18 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+                     if (link != null && link.startsWith("http", ignoreCase = true)) {
+                         toVideo(addonName, link, stream, titleKey(videoId))
+                     } else {
+-                        if (link?.startsWith("magnet:") == true || stream.text("infoHash") != null) {
+-                            torrents++
+-                        } else {
+-                            others++
++                        val magnet = toMagnet(link, stream)
++                        when {
++                            magnet == null -> {
++                                others++
++                                null
++                            }
++                            !torrentsOn -> {
++                                torrents++
++                                null
++                            }
++                            else -> toVideo("[Torrent] $addonName", magnet, stream, titleKey(videoId))
+                         }
+-                        null
+                     }
+                 }
+             } catch (e: CancellationException) {
+@@ -565,19 +608,40 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+         if (videos.isEmpty()) {
+             return explain(
+                 when {
+-                    torrents > 0 -> "Only torrent links were found. Torrents are not supported yet"
++                    torrents > 0 -> "Only torrent links were found. Turn on Torrent links in the Stremio source settings"
+                     others > 0 -> "Only links that open outside the app were found"
+                     else -> failure ?: "The add-on has no video links for this title"
+                 },
+             )
+         }
++        // Direct links go first, so they are chosen by default.
++        val ordered = videos.sortedBy { it.videoUrl.startsWith("magnet:") }
++
+         val extra = fetchSubtitles(allAddons, type, videoId)
+-        val withSubtitles = videos.map { video ->
++        val withSubtitles = ordered.map { video ->
+             video.copy(subtitleTracks = pickSubtitles(video.subtitleTracks + extra))
+         }
+         return markRemembered(titleKey(videoId), withSubtitles)
+     }
+ 
++    /** Turns a Stremio torrent stream into a magnet link that the player understands. */
++    private fun toMagnet(link: String?, stream: JsonObject): String? {
++        if (link?.startsWith("magnet:") == true) return link
++        val hash = stream.text("infoHash") ?: return null
++        val magnet = StringBuilder("magnet:?xt=urn:btih:").append(hash)
++        stream.strings("sources")
++            .filter { it.startsWith("tracker:") }
++            .forEach { magnet.append("&tr=").append(Uri.encode(it.removePrefix("tracker:"))) }
++
++        // Season packs hold many files: prefer the file name, then the file number.
++        val fileName = (stream["behaviorHints"] as? JsonObject)?.text("filename")
++        val fileIndex = stream.number("fileIdx")
++        if (fileName != null) magnet.append("&file=").append(Uri.encode(fileName))
++        if (fileIndex != null) magnet.append("&index=").append(fileIndex + 1)
++        if (fileName == null && fileIndex == null) magnet.append("&pick=largest")
++        return magnet.toString()
++    }
++
+     private fun toVideo(addonName: String, link: String, stream: JsonObject, key: String): Video {
+         val label = listOfNotNull(
+             stream.text("name"),
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/player/torrent/TorrentPlaybackResolver.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/player/torrent/TorrentPlaybackResolver.kt
+index cc68225..0254fbb 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/player/torrent/TorrentPlaybackResolver.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/player/torrent/TorrentPlaybackResolver.kt
+@@ -9,10 +9,13 @@ import aniyomi.core.common.torrent.TorrentServerApi
+ import aniyomi.core.common.torrent.TorrentServerUtils
+ import aniyomi.core.common.torrent.model.Torrent
+ import eu.kanade.tachiyomi.data.torrent.service.TorrentServerService
++import kotlinx.coroutines.delay
+ import uy.kohesive.injekt.Injekt
+ import uy.kohesive.injekt.api.get
+ import java.io.FileNotFoundException
+ 
++private const val METADATA_TRIES = 30
++
+ class TorrentPlaybackResolver(
+     private val contentResolver: ContentResolver,
+     private val torrentPreferences: TorrentPreferences = Injekt.get(),
+@@ -56,7 +59,7 @@ class TorrentPlaybackResolver(
+         val uri = url.toUri()
+         return when {
+             isTorrServerUrl(uri) -> resolveTorrServerUrl(uri, title)
+-            url.startsWith("magnet:", ignoreCase = true) -> resolveMagnet(url, title, extractMagnetIndex(url))
++            url.startsWith("magnet:", ignoreCase = true) -> resolveMagnet(url, title)
+             uri.scheme.equals("content", ignoreCase = true) -> resolveContentUri(uri, title)
+             isTorrentFileUri(uri) -> resolveTorrentUrl(url, title)
+             else -> url
+@@ -94,15 +97,41 @@ class TorrentPlaybackResolver(
+         throw DisabledTorrServerException()
+     }
+ 
+-    private suspend fun resolveMagnet(url: String, title: String, index: Int): String {
+-        val torrent = torrentServerApi.addTorrent(
++    private suspend fun resolveMagnet(url: String, title: String): String {
++        var torrent = torrentServerApi.addTorrent(
+             link = url,
+             title = title,
+             save = false,
+         )
++        val fileName = magnetParameter(url, "file")?.let(Uri::decode)
++        if (fileName == null && magnetParameter(url, "pick") != "largest") {
++            return torrentServerUtils.getTorrentPlayLink(torrent, extractMagnetIndex(url))
++        }
++
++        // The file list only arrives once other people sharing the torrent have been found.
++        var tries = 0
++        while (torrent.fileStats.isNullOrEmpty() && tries < METADATA_TRIES) {
++            delay(1_000)
++            torrent = torrentServerApi.addTorrent(link = url, title = title, save = false)
++            tries++
++        }
++        val files = torrent.fileStats.orEmpty()
++        if (files.isEmpty()) throw IllegalStateException("Nobody is sharing this torrent right now. Try another one")
++
++        val index = files.firstOrNull { it.path.substringAfterLast('/') == fileName }?.id
++            ?: magnetParameter(url, "index")?.toIntOrNull()
++            ?: files.maxByOrNull { it.length }?.id
++            ?: 1
+         return torrentServerUtils.getTorrentPlayLink(torrent, index)
+     }
+ 
++    private fun magnetParameter(url: String, name: String): String? {
++        return url.substringAfter('?', missingDelimiterValue = "")
++            .split('&')
++            .firstOrNull { it.substringBefore('=') == name }
++            ?.substringAfter('=', missingDelimiterValue = "")
++    }
++
+     private suspend fun resolveTorrentUrl(url: String, title: String): String {
+         val torrent = torrentServerApi.addTorrent(
+             link = url,
