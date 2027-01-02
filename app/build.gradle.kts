@@ -67,7 +67,7 @@ android {
         create("preview") {
             initWith(named("release").get())
 
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".localdev"
 
             versionNameSuffix = named("debug").get().versionNameSuffix
             signingConfig = named("debug").get().signingConfig
