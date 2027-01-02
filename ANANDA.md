@@ -72,6 +72,13 @@ Add-on links are set in the source's settings. Confirmed on phone: browsing, sav
 restart), video playback, choosing sources in the player. Resume also confirmed. Not confirmed: link pop-up message.
 Not yet: add-on subtitles, torrents, downloads, add-on manager, Movie/Series/Anime labels.
 
+## Step 13: confirmed on phone (2 January 2027)
+Remembered video source, add-on manager (add, move, remove) and add-on subtitles.
+
+## Test build (step 13b)
+`ananda-build.yml` now runs `assemblePreview -Pdisable-code-shrink`, and preview uses the `.localdev` app ID,
+so it updates the old test app. Much less laggy than the debug build.
+
 ## Category sets
 Watch (anime); Shared, shown as "Manga and Novels" (All, Manga, Novels); Manga only; Novels only.
 A shared category is a same-named pair in both databases, listed in preference `ananda_shared_categories`.
@@ -91,7 +98,7 @@ Mixed selections cannot migrate or form a series, and can only use shared catego
 
 ## Proposed order from here
 1. Done: Stremio first test.
-2. NEXT: full Stremio (step 13: remember the chosen video source, add-on manager, subtitles; 14: torrents, 15: type labels).
+2. NEXT: full Stremio (step 13 done; NEXT step 14: torrents, then 15: type labels).
 3. History.
 4. Duplicate warning (Replace / Add anyway / Cancel), reusing Tadami's checks.
 5. Library extras, section switches, pull to refresh everywhere.
