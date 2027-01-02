@@ -78,6 +78,7 @@ class AndroidAnimeSourceManager(
                             ),
                         ),
                     )
+                    mutableMap[StremioSource.ID] = StremioSource()
                     extensions.forEach { extension ->
                         extension.sources.forEach {
                             mutableMap[it.id] = it
