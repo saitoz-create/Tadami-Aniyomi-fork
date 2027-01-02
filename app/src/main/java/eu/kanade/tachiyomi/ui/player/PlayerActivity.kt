@@ -1505,10 +1505,13 @@ class PlayerActivity : BaseActivity() {
 
     fun setHttpOptions(video: Video, preloadedSourceHeaders: okhttp3.Headers? = null) {
         if (viewModel.isEpisodeOnline() != true) return
-        val source = viewModel.currentSource.value as? AnimeHttpSource ?: return
+        val source = viewModel.currentSource.value ?: return
+        val sourceHeaders = preloadedSourceHeaders
+            ?: (source as? AnimeHttpSource)?.headers
+            ?: okhttp3.Headers.Builder().build()
 
         val options = toPlaybackHttpOptions(
-            sourceHeaders = preloadedSourceHeaders ?: source.headers,
+            sourceHeaders = sourceHeaders,
             videoHeaders = video.headers,
         )
 

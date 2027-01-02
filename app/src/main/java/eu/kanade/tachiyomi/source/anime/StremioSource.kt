@@ -1,6 +1,9 @@
 package eu.kanade.tachiyomi.source.anime
 
+import android.app.Application
+import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.preference.EditTextPreference
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
@@ -9,6 +12,7 @@ import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.FetchType
+import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
@@ -16,14 +20,20 @@ import eu.kanade.tachiyomi.animesource.sourcePreferences
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.Headers
 import rx.Observable
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.lang.withUIContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.text.SimpleDateFormat
@@ -58,13 +68,60 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
     override fun getFilterList() = AnimeFilterList(TypeFilter())
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
-        EditTextPreference(screen.context).apply {
+        val context = screen.context
+        EditTextPreference(context).apply {
             key = PREF_LINKS
             title = "Add-on links"
-            summary = "Paste links ending in manifest.json. Separate several links with a space. " +
-                "Cinemeta (titles and information) is already included."
+            summary = linksSummary(sourcePreferences().getString(PREF_LINKS, "").orEmpty())
             dialogTitle = title
+            setOnPreferenceChangeListener { preference, newValue ->
+                val text = newValue as? String ?: ""
+                preference.summary = linksSummary(text)
+                checkLinks(context, parseLinks(text))
+                true
+            }
         }.also(screen::addPreference)
+    }
+
+    private fun linksSummary(text: String): String {
+        val links = parseLinks(text)
+        val hint = "Paste links ending in manifest.json, with a space between links. " +
+            "Cinemeta is already included."
+        return if (links.isEmpty()) hint else "Saved:\n" + links.joinToString("\n") + "\n\n" + hint
+    }
+
+    private fun parseLinks(text: String): List<String> = text.split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+        .map { it.replaceFirst("stremio://", "https://") }
+
+    /** Tells the user right away whether each link works and what it offers. */
+    private fun checkLinks(context: Context, links: List<String>) {
+        if (links.isEmpty()) return
+        context.toast("Checking add-on...")
+        CoroutineScope(Dispatchers.Main).launch {
+            links.forEach { link ->
+                val message = try {
+                    if (!link.endsWith("/manifest.json")) {
+                        "This link won't work: it must end in manifest.json"
+                    } else {
+                        val manifest = getJson(link).also { manifests[link] = it }
+                        val addon = Addon(link.removeSuffix("/manifest.json"), manifest)
+                        val addonName = manifest.text("name") ?: "Add-on"
+                        val count = catalogs(addon).size
+                        if (count > 0) {
+                            "$addonName works: $count movie/series lists. Reopen the source to see them."
+                        } else {
+                            "$addonName works, but has no movie/series lists to browse."
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "Could not load the add-on: ${e.message}"
+                }
+                context.toast(message, Toast.LENGTH_LONG)
+            }
+        }
     }
 
     // region Network and add-ons
@@ -77,10 +134,7 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
     }
 
     private fun addonLinks(): List<String> {
-        val own = sourcePreferences().getString(PREF_LINKS, "").orEmpty()
-            .split(Regex("\\s+"))
-            .filter { it.isNotBlank() }
-            .map { it.replaceFirst("stremio://", "https://") }
+        val own = parseLinks(sourcePreferences().getString(PREF_LINKS, "").orEmpty())
         return (listOf(CINEMETA) + own).distinct()
     }
 
@@ -199,9 +253,9 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
 
     // region Title page
 
-    private fun providesMeta(addon: Addon, type: String, metaId: String): Boolean {
+    private fun provides(addon: Addon, wanted: String, type: String, metaId: String): Boolean {
         val resource = addon.manifest.list("resources").firstOrNull {
-            (it as? JsonPrimitive)?.content == "meta" || (it as? JsonObject)?.text("name") == "meta"
+            (it as? JsonPrimitive)?.content == wanted || (it as? JsonObject)?.text("name") == wanted
         } ?: return false
         val details = resource as? JsonObject
         val types = details?.strings("types")?.takeIf { it.isNotEmpty() } ?: addon.manifest.strings("types")
@@ -216,7 +270,7 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
         val type = parts[1]
         val metaId = parts[2]
         var failure: Exception? = null
-        for (addon in addons().filter { providesMeta(it, type, metaId) }) {
+        for (addon in addons().filter { provides(it, "meta", type, metaId) }) {
             try {
                 val answer = getJson("${addon.base}/meta/${Uri.encode(type)}/${Uri.encode(metaId, ":")}.json")
                 val meta = answer["meta"] as? JsonObject
@@ -294,8 +348,88 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
         }.sortedBy { it.episode_number }.reversed()
     }
 
-    override suspend fun getVideoList(episode: SEpisode): List<Video> =
-        throw Exception("Playing Stremio videos is added in the next step")
+    // Returning nothing here makes the player ask getVideoList instead.
+    override suspend fun getHosterList(episode: SEpisode): List<Hoster> = emptyList()
+
+    override suspend fun getVideoList(episode: SEpisode): List<Video> {
+        val parts = episode.url.split(":", limit = 3)
+        if (parts.size < 3) return explain("Unknown episode")
+        val type = parts[1]
+        val videoId = parts[2]
+
+        var torrents = 0
+        var others = 0
+        var failure: String? = null
+        val sources = try {
+            addons().filter { provides(it, "stream", type, videoId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return explain("Could not load the add-ons: ${e.message}")
+        }
+        if (sources.isEmpty()) return explain("No added add-on offers videos for this title")
+
+        val videos = sources.flatMap { addon ->
+            val addonName = addon.manifest.text("name") ?: "Add-on"
+            try {
+                val url = "${addon.base}/stream/${Uri.encode(type)}/${Uri.encode(videoId, ":")}.json"
+                getJson(url).list("streams").filterIsInstance<JsonObject>().mapNotNull { stream ->
+                    val link = stream.text("url")
+                    if (link != null && link.startsWith("http", ignoreCase = true)) {
+                        toVideo(addonName, link, stream)
+                    } else {
+                        if (link?.startsWith("magnet:") == true || stream.text("infoHash") != null) {
+                            torrents++
+                        } else {
+                            others++
+                        }
+                        null
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = "$addonName failed: ${e.message}"
+                emptyList()
+            }
+        }
+
+        if (videos.isEmpty()) {
+            return explain(
+                when {
+                    torrents > 0 -> "Only torrent links were found. Torrents are not supported yet"
+                    others > 0 -> "Only links that open outside the app were found"
+                    else -> failure ?: "The add-on has no video links for this title"
+                },
+            )
+        }
+        return videos
+    }
+
+    private fun toVideo(addonName: String, link: String, stream: JsonObject): Video {
+        val label = listOfNotNull(
+            stream.text("name"),
+            stream.text("title") ?: stream.text("description"),
+        ).joinToString(" ").replace('\n', ' ')
+        val requestHeaders = ((stream["behaviorHints"] as? JsonObject)?.get("proxyHeaders") as? JsonObject)
+            ?.get("request") as? JsonObject
+        val headers = requestHeaders?.let { values ->
+            val builder = Headers.Builder()
+            values.keys.forEach { key -> values.text(key)?.let { builder.add(key, it) } }
+            builder.build()
+        }
+        return Video(
+            videoUrl = link,
+            videoTitle = "$addonName - $label",
+            headers = headers,
+            initialized = true,
+        )
+    }
+
+    private suspend fun explain(message: String): List<Video> {
+        withUIContext { Injekt.get<Application>().toast(message, Toast.LENGTH_LONG) }
+        return emptyList()
+    }
 
     // endregion
 
