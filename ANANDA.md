@@ -66,6 +66,12 @@ and Sort (A-Z, Date added, Last read, Unread count, Total chapters; tap again to
 Old sort buttons removed. "Add to series" for manga-only or novels-only selections.
 All's settings are separate from Manga and Novels.
 
+## Steps 11 and 12: Stremio first test (2 January 2027)
+Built-in "Stremio add-ons" anime source (`source/anime/StremioSource.kt`) with Cinemeta included.
+Add-on links are set in the source's settings. Confirmed on phone: browsing, saving to Library (kept after
+restart), video playback, choosing sources in the player. Resume also confirmed. Not confirmed: link pop-up message.
+Not yet: add-on subtitles, torrents, downloads, add-on manager, Movie/Series/Anime labels.
+
 ## Category sets
 Watch (anime); Shared, shown as "Manga and Novels" (All, Manga, Novels); Manga only; Novels only.
 A shared category is a same-named pair in both databases, listed in preference `ananda_shared_categories`.
@@ -84,8 +90,8 @@ Novel search matches titles only. No Display options. Download only for manga-on
 Mixed selections cannot migrate or form a series, and can only use shared categories.
 
 ## Proposed order from here
-1. NEXT: Stremio first test (step 11: add and browse, step 12: play).
-2. Full Stremio.
+1. Done: Stremio first test.
+2. NEXT: full Stremio (step 13: remember the chosen video source, add-on manager, subtitles; 14: torrents, 15: type labels).
 3. History.
 4. Duplicate warning (Replace / Add anyway / Cancel), reusing Tadami's checks.
 5. Library extras, section switches, pull to refresh everywhere.
