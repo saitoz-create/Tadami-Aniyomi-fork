@@ -1,0 +1,712 @@
+diff --git a/ANANDA.md b/ANANDA.md
+index 01c6676..9401442 100644
+--- a/ANANDA.md
++++ b/ANANDA.md
+@@ -19,8 +19,9 @@ Functionality first, custom design later. Long-term project. No DRM or paywall b
+ - Tabs no longer vanish when libraries are empty
+ 
+ ## Next
+-1. Check step 9 on phone: "Manga and Novels" wording; rounded category buttons; All sort (A-Z / Recently added).
+-2. All still lacks filters and "add to series".
++1. Check step 10 on phone: filter icon in All (filter and sort), add to series in All.
++2. Next (agreed order): Stremio first test (one add-on, direct video links), full Stremio, History, duplicate warning, Library extras, Browse, Settings.
++3. Before Stremio: Movie/Series type with a separate Anime mark; identify titles by IMDb-style ID; one built-in source holding many add-ons.
+ 
+ ## Category sets
+ Watch (anime), Shared (All, Manga, Novels), Manga only, Novels only. A shared category is a same-named pair in both databases, listed in preference `ananda_shared_categories`. Edit shared ones only from All (renaming in Tadami's Settings screens unshares them).
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
+index 63084cf..2ad1b61 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/AnimeLibraryTab.kt
+@@ -996,11 +996,32 @@ data object AnimeLibraryTab : Tab {
+                     val sharedNames by remember { SharedCategories.preference.changes() }
+                         .collectAsState(SharedCategories.preference.get())
+                     val groups = buildReadAllGroups(allMangaState, allNovelState, sharedNames)
++                    val settings = rememberReadAllSettings()
++                    val rawManga by mangaScreenModel.allItems.collectAsState()
++                    val rawNovels by remember {
++                        novelScreenModel?.allItems ?: MutableStateFlow(emptyList<NovelLibraryItem>())
++                    }.collectAsState()
++                    val novelDownloads by remember {
++                        novelScreenModel?.allDownloadedIds ?: MutableStateFlow(emptySet<Long>())
++                    }.collectAsState()
+                     val group = groups.find { it.name == readAllCategory }
+                     return@TabContent ReadAllGrid(
+                         isLoading = allMangaState.isLoading || allNovelState.isLoading,
+-                        manga = group?.manga ?: allMangaState.items,
+-                        novels = group?.novels ?: allNovelState.items,
++                        manga = filterReadAllManga(
++                            rawManga,
++                            group?.mangaCategoryIds,
++                            allMangaState.searchQuery,
++                            settings,
++                        ),
++                        novels = filterReadAllNovels(
++                            rawNovels,
++                            novelDownloads,
++                            group?.novelCategoryIds,
++                            allMangaState.searchQuery,
++                            settings,
++                        ),
++                        sort = settings.sort,
++                        descending = settings.descending,
+                         categoryNames = groups.map { it.name },
+                         selectedCategory = group?.name,
+                         onSelectCategory = { readAllCategory = it },
+@@ -1144,11 +1165,32 @@ data object AnimeLibraryTab : Tab {
+                     val sharedNames by remember { SharedCategories.preference.changes() }
+                         .collectAsState(SharedCategories.preference.get())
+                     val groups = buildReadAllGroups(allMangaState, allNovelState, sharedNames)
++                    val settings = rememberReadAllSettings()
++                    val rawManga by mangaScreenModel.allItems.collectAsState()
++                    val rawNovels by remember {
++                        novelScreenModel?.allItems ?: MutableStateFlow(emptyList<NovelLibraryItem>())
++                    }.collectAsState()
++                    val novelDownloads by remember {
++                        novelScreenModel?.allDownloadedIds ?: MutableStateFlow(emptySet<Long>())
++                    }.collectAsState()
+                     val group = groups.find { it.name == readAllCategory }
+                     return@TabContent ReadAllGrid(
+                         isLoading = allMangaState.isLoading || allNovelState.isLoading,
+-                        manga = group?.manga ?: allMangaState.items,
+-                        novels = group?.novels ?: allNovelState.items,
++                        manga = filterReadAllManga(
++                            rawManga,
++                            group?.mangaCategoryIds,
++                            allMangaState.searchQuery,
++                            settings,
++                        ),
++                        novels = filterReadAllNovels(
++                            rawNovels,
++                            novelDownloads,
++                            group?.novelCategoryIds,
++                            allMangaState.searchQuery,
++                            settings,
++                        ),
++                        sort = settings.sort,
++                        descending = settings.descending,
+                         categoryNames = groups.map { it.name },
+                         selectedCategory = group?.name,
+                         onSelectCategory = { readAllCategory = it },
+@@ -1768,6 +1810,11 @@ data object AnimeLibraryTab : Tab {
+                 }
+             }
+         }
++        val readAllSettings = rememberReadAllSettings()
++        var showReadAllSettings by remember { mutableStateOf(false) }
++        if (showReadAllSettings) {
++            ReadAllSettingsDialog(onDismissRequest = { showReadAllSettings = false })
++        }
+         val onAuroraOpenRandom: () -> Unit = {
+             if (isReadAll) {
+                 val group = buildReadAllGroups(
+@@ -1775,8 +1822,20 @@ data object AnimeLibraryTab : Tab {
+                     novelStateHolder.value,
+                     SharedCategories.preference.get(),
+                 ).find { it.name == readAllCategory }
+-                val manga = (group?.manga ?: mangaStateHolder.value.items).distinctBy { it.id }
+-                val novels = (group?.novels ?: novelStateHolder.value.items).distinctBy { it.id }
++                val query = mangaStateHolder.value.searchQuery
++                val manga = filterReadAllManga(
++                    mangaScreenModel.allItems.value,
++                    group?.mangaCategoryIds,
++                    query,
++                    readAllSettings,
++                )
++                val novels = filterReadAllNovels(
++                    novelScreenModel?.allItems?.value.orEmpty(),
++                    novelScreenModel?.allDownloadedIds?.value.orEmpty(),
++                    group?.novelCategoryIds,
++                    query,
++                    readAllSettings,
++                )
+                 val all = buildList<Any> {
+                     addAll(manga)
+                     addAll(novels)
+@@ -2242,8 +2301,14 @@ data object AnimeLibraryTab : Tab {
+                                         auroraSearchQuery
+                                     },
+                                     onSearchQueryChange = if (isReadAll) searchReadAll else onAuroraSearchQueryChange,
+-                                    onFilterClick = onAuroraFilterClick,
+-                                    hasActiveFilters = when (auroraCurrentSection) {
++                                    onFilterClick = if (isReadAll) {
++                                        { showReadAllSettings = true }
++                                    } else {
++                                        onAuroraFilterClick
++                                    },
++                                    hasActiveFilters = if (isReadAll) {
++                                        readAllSettings.hasActiveFilters
++                                    } else when (auroraCurrentSection) {
+                                         Section.Anime -> animeStateHolder.value.hasActiveFilters
+                                         Section.Manga -> mangaStateHolder.value.hasActiveFilters
+                                         Section.Novel -> novelStateHolder.value.hasActiveFilters
+@@ -3036,7 +3101,7 @@ private fun AuroraLibraryPinnedHeader(
+ ) {
+     val colors = AuroraTheme.colors
+     val appHaptics = LocalAppHaptics.current
+-    // Ananda: filter and categories do not apply to "All" yet.
++    // Ananda: the pinned category row is not used by "All".
+     val showingAll = readAll &&
+         sections.getOrNull(selectedSectionIndex)?.libraryGroup() == LibraryGroup.Read
+     var isSearchExpanded by remember(selectedSectionIndex) { mutableStateOf(searchQuery != null) }
+@@ -3254,15 +3319,13 @@ private fun AuroraLibraryPinnedHeader(
+                                 contentDescription = stringResource(MR.strings.action_search),
+                                 hazeState = homeHazeState,
+                             )
+-                            if (!showingAll) {
+-                                eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
+-                                    onClick = onFilterClick,
+-                                    icon = Icons.Filled.FilterList,
+-                                    contentDescription = null,
+-                                    isActive = hasActiveFilters,
+-                                    hazeState = homeHazeState,
+-                                )
+-                            }
++                            eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
++                                onClick = onFilterClick,
++                                icon = Icons.Filled.FilterList,
++                                contentDescription = null,
++                                isActive = hasActiveFilters,
++                                hazeState = homeHazeState,
++                            )
+                             androidx.compose.foundation.layout.Box {
+                                 eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
+                                     onClick = {
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllGrid.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllGrid.kt
+index 44a16fe..47ce867 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllGrid.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllGrid.kt
+@@ -19,8 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+-import androidx.compose.runtime.collectAsState
+-import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+@@ -36,7 +34,6 @@ import eu.kanade.presentation.theme.AuroraTheme
+ import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
+ import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryScreenModel
+ import eu.kanade.tachiyomi.ui.library.novel.NovelLibraryScreenModel
+-import tachiyomi.core.common.preference.PreferenceStore
+ import tachiyomi.domain.category.model.Category
+ import tachiyomi.domain.entries.manga.model.asMangaCover
+ import tachiyomi.domain.entries.novel.model.asNovelCover
+@@ -44,8 +41,6 @@ import tachiyomi.i18n.MR
+ import tachiyomi.i18n.aniyomi.AYMR
+ import tachiyomi.presentation.core.i18n.stringResource
+ import tachiyomi.presentation.core.screens.LoadingScreen
+-import uy.kohesive.injekt.Injekt
+-import uy.kohesive.injekt.api.get
+ 
+ private data class ReadAllEntry(
+     val key: String,
+@@ -53,14 +48,17 @@ private data class ReadAllEntry(
+     val cover: Any?,
+     val isNovel: Boolean,
+     val added: Long,
++    val lastRead: Long,
++    val unread: Long,
++    val chapters: Long,
+     val onClick: () -> Unit,
+ )
+ 
+ /** Manga and novel categories that share a name, shown as one. */
+ internal data class ReadAllGroup(
+     val name: String,
+-    val manga: List<MangaLibraryItem>,
+-    val novels: List<NovelLibraryItem>,
++    val mangaCategoryIds: Set<Long>,
++    val novelCategoryIds: Set<Long>,
+ )
+ 
+ internal fun buildReadAllGroups(
+@@ -70,21 +68,19 @@ internal fun buildReadAllGroups(
+ ): List<ReadAllGroup> {
+     // Only shared categories appear in "All".
+     val sharedKeys = SharedCategories.keys(sharedNames)
+-    fun key(category: Category) = category.name.trim()
+-
+     val groups = LinkedHashMap<String, ReadAllGroup>()
+-    mangaState.categories.forEachIndexed { page, category ->
+-        val name = key(category)
+-        if (SharedCategories.key(name) !in sharedKeys) return@forEachIndexed
+-        val old = groups[name.lowercase()] ?: ReadAllGroup(name, emptyList(), emptyList())
+-        groups[name.lowercase()] = old.copy(manga = old.manga + mangaState.getLibraryItemsByPage(page))
+-    }
+-    novelState.categories.forEachIndexed { page, category ->
+-        val name = key(category)
+-        if (SharedCategories.key(name) !in sharedKeys) return@forEachIndexed
+-        val old = groups[name.lowercase()] ?: ReadAllGroup(name, emptyList(), emptyList())
+-        groups[name.lowercase()] = old.copy(novels = old.novels + novelState.getLibraryItemsByPage(page))
++    fun add(category: Category, mangaId: Long?, novelId: Long?) {
++        val name = category.name.trim()
++        val key = SharedCategories.key(name)
++        if (key !in sharedKeys) return
++        val old = groups[key] ?: ReadAllGroup(name, emptySet(), emptySet())
++        groups[key] = old.copy(
++            mangaCategoryIds = old.mangaCategoryIds + listOfNotNull(mangaId),
++            novelCategoryIds = old.novelCategoryIds + listOfNotNull(novelId),
++        )
+     }
++    mangaState.categories.forEach { add(it, it.id, null) }
++    novelState.categories.forEach { add(it, null, it.id) }
+     return groups.values.toList()
+ }
+ 
+@@ -94,6 +90,8 @@ internal fun ReadAllGrid(
+     isLoading: Boolean,
+     manga: List<MangaLibraryItem>,
+     novels: List<NovelLibraryItem>,
++    sort: ReadAllSort,
++    descending: Boolean,
+     categoryNames: List<String>,
+     selectedCategory: String?,
+     onSelectCategory: (String?) -> Unit,
+@@ -116,23 +114,17 @@ internal fun ReadAllGrid(
+         return
+     }
+ 
+-    val sortPreference = remember {
+-        Injekt.get<PreferenceStore>().getBoolean("ananda_all_sort_recent", false)
+-    }
+-    val sortByRecent by remember { sortPreference.changes() }.collectAsState(sortPreference.get())
+-
+-    val entries = remember(manga, novels, sortByRecent) {
++    val entries = remember(manga, novels, sort, descending) {
+         val mangaEntries = manga.distinctBy { it.id }.map { item ->
+             ReadAllEntry(
+                 key = "manga-${item.id}",
+                 title = item.title,
+                 cover = item.coverManga?.asMangaCover(),
+                 isNovel = false,
+-                added = when (item) {
+-                    is MangaLibraryItem.Single -> item.libraryManga.manga.dateAdded
+-                    is MangaLibraryItem.Series ->
+-                        item.librarySeries.entries.maxOfOrNull { it.manga.dateAdded } ?: 0L
+-                },
++                added = item.dateAdded,
++                lastRead = item.lastRead,
++                unread = item.unreadCount,
++                chapters = item.totalChapters,
+                 onClick = {
+                     when (item) {
+                         is MangaLibraryItem.Single -> onOpenManga(item.libraryManga.manga.id)
+@@ -147,11 +139,10 @@ internal fun ReadAllGrid(
+                 title = item.title,
+                 cover = item.coverNovel?.asNovelCover(),
+                 isNovel = true,
+-                added = when (item) {
+-                    is NovelLibraryItem.Single -> item.libraryNovel.novel.dateAdded
+-                    is NovelLibraryItem.Series ->
+-                        item.librarySeries.entries.maxOfOrNull { it.novel.dateAdded } ?: 0L
+-                },
++                added = item.dateAdded,
++                lastRead = item.lastRead,
++                unread = item.unreadCount,
++                chapters = item.totalChapters,
+                 onClick = {
+                     when (item) {
+                         is NovelLibraryItem.Single -> onOpenNovel(item.libraryNovel.novel.id)
+@@ -161,7 +152,14 @@ internal fun ReadAllGrid(
+             )
+         }
+         val byTitle = (mangaEntries + novelEntries).sortedBy { it.title.lowercase() }
+-        if (sortByRecent) byTitle.sortedByDescending { it.added } else byTitle
++        val ascending = when (sort) {
++            ReadAllSort.Title -> byTitle
++            ReadAllSort.DateAdded -> byTitle.sortedBy { it.added }
++            ReadAllSort.LastRead -> byTitle.sortedBy { it.lastRead }
++            ReadAllSort.Unread -> byTitle.sortedBy { it.unread }
++            ReadAllSort.Chapters -> byTitle.sortedBy { it.chapters }
++        }
++        if (descending) ascending.reversed() else ascending
+     }
+ 
+     val colors = AuroraTheme.colors
+@@ -197,13 +195,6 @@ internal fun ReadAllGrid(
+         horizontalArrangement = Arrangement.spacedBy(10.dp),
+         verticalArrangement = Arrangement.spacedBy(14.dp),
+     ) {
+-        item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
+-            CategoryChipRow(
+-                labels = listOf("A–Z", "Recently added"),
+-                selectedIndex = if (sortByRecent) 1 else 0,
+-                onSelect = { sortPreference.set(it == 1) },
+-            )
+-        }
+         if (categoryNames.isNotEmpty()) {
+             item(key = "categories", span = { GridItemSpan(maxLineSpan) }) {
+                 val allLabel = stringResource(MR.strings.all)
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSelectionBar.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSelectionBar.kt
+index c115dfa..f6338fc 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSelectionBar.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSelectionBar.kt
+@@ -24,6 +24,8 @@ import eu.kanade.presentation.entries.components.LibraryBottomActionMenu
+ import eu.kanade.presentation.library.DeleteLibraryEntryDialog
+ import eu.kanade.presentation.library.DeleteLibraryEntryType
+ import eu.kanade.presentation.library.novel.NovelLibraryItem
++import eu.kanade.presentation.library.novel.components.AddToSeriesDialog
++import eu.kanade.presentation.library.novel.components.CreateSeriesDialog
+ import eu.kanade.presentation.theme.AuroraTheme
+ import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
+ import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryScreenModel
+@@ -32,14 +34,20 @@ import eu.kanade.tachiyomi.ui.library.resolveMangaBulkUpdateSelection
+ import eu.kanade.tachiyomi.ui.library.resolveNovelBulkUpdateSelection
+ import kotlinx.collections.immutable.ImmutableList
+ import kotlinx.collections.immutable.toImmutableList
++import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.launch
+ import tachiyomi.core.common.preference.CheckboxState
+ import tachiyomi.domain.category.manga.interactor.GetMangaCategories
+ import tachiyomi.domain.category.model.Category
+ import tachiyomi.domain.category.novel.interactor.GetNovelCategories
++import tachiyomi.domain.series.manga.interactor.GetLibraryMangaSeries
++import tachiyomi.domain.series.manga.model.MangaSeries
++import tachiyomi.domain.series.novel.interactor.GetLibraryNovelSeries
++import tachiyomi.domain.series.novel.model.NovelSeries
+ import tachiyomi.source.local.entries.manga.isLocal
+ import uy.kohesive.injekt.Injekt
+ import uy.kohesive.injekt.api.get
++import eu.kanade.presentation.library.manga.components.AddToSeriesDialog as MangaAddToSeriesDialog
+ 
+ /** Ananda: the actions for titles selected in "All" (manga and novels together). */
+ @Composable
+@@ -60,6 +68,9 @@ internal fun ReadAllSelectionBar(
+     var categoryChoices by remember { mutableStateOf<ImmutableList<CheckboxState<Category>>?>(null) }
+     var showDelete by remember { mutableStateOf(false) }
+     var showEditor by remember { mutableStateOf(false) }
++    var mangaSeries by remember { mutableStateOf<List<MangaSeries>?>(null) }
++    var novelSeries by remember { mutableStateOf<List<NovelSeries>?>(null) }
++    var creatingSeries by remember { mutableStateOf(false) }
+ 
+     val mangaEntries = manga.flatMap { item ->
+         when (item) {
+@@ -166,6 +177,21 @@ internal fun ReadAllSelectionBar(
+         finish()
+     }
+ 
++    // Manga series and novel series are separate, so a mixed selection has no series.
++    fun openSeries() {
++        scope.launch {
++            if (onlyManga) {
++                mangaSeries = Injekt.get<GetLibraryMangaSeries>().subscribe().first()
++                    .filter { it.entries.isNotEmpty() }
++                    .map { it.series }
++            } else {
++                novelSeries = Injekt.get<GetLibraryNovelSeries>().subscribe().first()
++                    .filter { it.entries.isNotEmpty() }
++                    .map { it.series }
++            }
++        }
++    }
++
+     Column(modifier = modifier) {
+         Row(
+             modifier = Modifier
+@@ -228,7 +254,11 @@ internal fun ReadAllSelectionBar(
+             } else {
+                 null
+             },
+-            onSeriesClicked = null,
++            onSeriesClicked = if (onlyManga || onlyNovels) {
++                { openSeries() }
++            } else {
++                null
++            },
+             onDeleteClicked = { showDelete = true },
+             isManga = true,
+             useAuroraGlass = true,
+@@ -257,6 +287,41 @@ internal fun ReadAllSelectionBar(
+         CategoryEditorDialog(set = set, onDismissRequest = { showEditor = false })
+     }
+ 
++    mangaSeries?.let { series ->
++        MangaAddToSeriesDialog(
++            onDismissRequest = { mangaSeries = null },
++            series = series,
++            onSelect = { chosen ->
++                selectInModels()
++                mangaModel.addSelectionToSeries(chosen)
++                finish()
++            },
++            onCreateSeries = { creatingSeries = true },
++        )
++    }
++    novelSeries?.let { series ->
++        AddToSeriesDialog(
++            onDismissRequest = { novelSeries = null },
++            series = series,
++            onSelect = { chosen ->
++                selectInModels()
++                novelModel?.addSelectionToSeries(chosen)
++                finish()
++            },
++            onCreateSeries = { creatingSeries = true },
++        )
++    }
++    if (creatingSeries) {
++        CreateSeriesDialog(
++            onDismissRequest = { creatingSeries = false },
++            onCreate = { name ->
++                selectInModels()
++                if (onlyManga) mangaModel.createSeries(name) else novelModel?.createSeries(name)
++                finish()
++            },
++        )
++    }
++
+     if (showDelete) {
+         DeleteLibraryEntryDialog(
+             containsLocalEntry = mangaEntries.any { it.isLocal() },
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSettings.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSettings.kt
+new file mode 100644
+index 0000000..eb0e285
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/anime/ReadAllSettings.kt
+@@ -0,0 +1,196 @@
++package eu.kanade.tachiyomi.ui.library.anime
++
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.collectAsState
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Modifier
++import eu.kanade.domain.base.BasePreferences
++import eu.kanade.presentation.components.AuroraSortItem
++import eu.kanade.presentation.components.AuroraTriStateItem
++import eu.kanade.presentation.components.TabbedDialog
++import eu.kanade.presentation.library.novel.NovelLibraryItem
++import eu.kanade.tachiyomi.data.download.manga.MangaDownloadManager
++import eu.kanade.tachiyomi.source.model.SManga
++import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
++import kotlinx.collections.immutable.persistentListOf
++import tachiyomi.core.common.preference.PreferenceStore
++import tachiyomi.core.common.preference.TriState
++import tachiyomi.source.local.entries.manga.isLocal
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
++
++internal enum class ReadAllSort(val label: String) {
++    Title("A\u2013Z"),
++    DateAdded("Date added"),
++    LastRead("Last read"),
++    Unread("Unread count"),
++    Chapters("Total chapters"),
++}
++
++/** The filters and sort order of "All", kept apart from Manga and Novels. */
++internal data class ReadAllSettings(
++    val downloaded: TriState,
++    val unread: TriState,
++    val started: TriState,
++    val completed: TriState,
++    val sort: ReadAllSort,
++    val descending: Boolean,
++) {
++    val hasActiveFilters: Boolean
++        get() = listOf(downloaded, unread, started, completed).any { it != TriState.DISABLED }
++}
++
++private object ReadAllPreferences {
++    private val store by lazy { Injekt.get<PreferenceStore>() }
++    val downloaded by lazy { store.getInt("ananda_all_filter_downloaded", 0) }
++    val unread by lazy { store.getInt("ananda_all_filter_unread", 0) }
++    val started by lazy { store.getInt("ananda_all_filter_started", 0) }
++    val completed by lazy { store.getInt("ananda_all_filter_completed", 0) }
++    val sort by lazy { store.getInt("ananda_all_sort", 0) }
++    val descending by lazy { store.getBoolean("ananda_all_sort_descending", false) }
++}
++
++private fun triState(value: Int) = TriState.entries.getOrElse(value) { TriState.DISABLED }
++
++@Composable
++internal fun rememberReadAllSettings(): ReadAllSettings {
++    val p = ReadAllPreferences
++    val downloaded by remember { p.downloaded.changes() }.collectAsState(p.downloaded.get())
++    val unread by remember { p.unread.changes() }.collectAsState(p.unread.get())
++    val started by remember { p.started.changes() }.collectAsState(p.started.get())
++    val completed by remember { p.completed.changes() }.collectAsState(p.completed.get())
++    val sort by remember { p.sort.changes() }.collectAsState(p.sort.get())
++    val descending by remember { p.descending.changes() }.collectAsState(p.descending.get())
++    return ReadAllSettings(
++        downloaded = triState(downloaded),
++        unread = triState(unread),
++        started = triState(started),
++        completed = triState(completed),
++        sort = ReadAllSort.entries.getOrElse(sort) { ReadAllSort.Title },
++        descending = descending,
++    )
++}
++
++private fun TriState.accepts(matches: () -> Boolean): Boolean = when (this) {
++    TriState.DISABLED -> true
++    TriState.ENABLED_IS -> matches()
++    TriState.ENABLED_NOT -> !matches()
++}
++
++internal fun filterReadAllManga(
++    items: List<MangaLibraryItem>,
++    categoryIds: Set<Long>?,
++    query: String?,
++    settings: ReadAllSettings,
++): List<MangaLibraryItem> {
++    val downloadManager = Injekt.get<MangaDownloadManager>()
++    // The app-wide "Downloaded only" switch still applies.
++    val downloaded = if (Injekt.get<BasePreferences>().downloadedOnly().get()) {
++        TriState.ENABLED_IS
++    } else {
++        settings.downloaded
++    }
++    return items.filter { item ->
++        (categoryIds == null || item.category in categoryIds) &&
++            (query.isNullOrBlank() || item.matches(query)) &&
++            downloaded.accepts {
++                val entries = when (item) {
++                    is MangaLibraryItem.Single -> listOf(item.libraryManga.manga)
++                    is MangaLibraryItem.Series -> item.librarySeries.entries.map { it.manga }
++                }
++                entries.any { it.isLocal() || downloadManager.getDownloadCount(it) > 0 }
++            } &&
++            settings.unread.accepts { item.unreadCount > 0 } &&
++            settings.started.accepts { item.hasStarted } &&
++            settings.completed.accepts {
++                when (item) {
++                    is MangaLibraryItem.Single -> item.libraryManga.manga.status.toInt() == SManga.COMPLETED
++                    is MangaLibraryItem.Series ->
++                        item.librarySeries.entries.all { it.manga.status.toInt() == SManga.COMPLETED }
++                }
++            }
++    }.distinctBy { it.id }
++}
++
++internal fun filterReadAllNovels(
++    items: List<NovelLibraryItem>,
++    downloadedIds: Set<Long>,
++    categoryIds: Set<Long>?,
++    query: String?,
++    settings: ReadAllSettings,
++): List<NovelLibraryItem> {
++    val downloaded = if (Injekt.get<BasePreferences>().downloadedOnly().get()) {
++        TriState.ENABLED_IS
++    } else {
++        settings.downloaded
++    }
++    return items.filter { item ->
++        (categoryIds == null || item.category in categoryIds) &&
++            (query.isNullOrBlank() || item.title.contains(query.trim(), ignoreCase = true)) &&
++            downloaded.accepts {
++                when (item) {
++                    is NovelLibraryItem.Single -> item.libraryNovel.novel.id in downloadedIds
++                    is NovelLibraryItem.Series ->
++                        item.librarySeries.entries.any { it.novel.id in downloadedIds }
++                }
++            } &&
++            settings.unread.accepts { item.unreadCount > 0 } &&
++            settings.started.accepts { item.hasStarted } &&
++            settings.completed.accepts {
++                when (item) {
++                    is NovelLibraryItem.Single -> item.libraryNovel.novel.status.toInt() == SManga.COMPLETED
++                    is NovelLibraryItem.Series ->
++                        item.librarySeries.entries.all { it.novel.status.toInt() == SManga.COMPLETED }
++                }
++            }
++    }.distinctBy { it.id }
++}
++
++/** The panel behind the filter icon while "All" is shown. */
++@Composable
++internal fun ReadAllSettingsDialog(onDismissRequest: () -> Unit) {
++    val settings = rememberReadAllSettings()
++    val p = ReadAllPreferences
++    TabbedDialog(
++        onDismissRequest = onDismissRequest,
++        tabTitles = persistentListOf("Filter", "Sort"),
++    ) { page ->
++        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
++            if (page == 0) {
++                listOf(
++                    Triple("Downloaded", settings.downloaded, p.downloaded),
++                    Triple("Unread", settings.unread, p.unread),
++                    Triple("Started", settings.started, p.started),
++                    Triple("Completed", settings.completed, p.completed),
++                ).forEach { (label, state, preference) ->
++                    AuroraTriStateItem(
++                        label = label,
++                        state = state,
++                        onClick = { preference.set(state.next().ordinal) },
++                    )
++                }
++            } else {
++                ReadAllSort.entries.forEach { sort ->
++                    AuroraSortItem(
++                        label = sort.label,
++                        sortDescending = settings.descending.takeIf { settings.sort == sort },
++                        onClick = {
++                            val descending = if (settings.sort == sort) {
++                                !settings.descending
++                            } else {
++                                // Newest first is the natural start for dates.
++                                sort == ReadAllSort.DateAdded || sort == ReadAllSort.LastRead
++                            }
++                            p.sort.set(sort.ordinal)
++                            p.descending.set(descending)
++                        },
++                    )
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/manga/MangaLibraryScreenModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/manga/MangaLibraryScreenModel.kt
+index 181090f..4f39e78 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/manga/MangaLibraryScreenModel.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/manga/MangaLibraryScreenModel.kt
+@@ -151,6 +151,8 @@ class MangaLibraryScreenModel(
+     ),
+ ) {
+ 
++    val allItems = kotlinx.coroutines.flow.MutableStateFlow(emptyList<MangaLibraryItem>())
++
+     /**
+      * Owned process-lifetime scope - deliberately NOT Voyager's screenModelScope store
+      * dependency. This model is held by tab data objects for the whole process (J1), but
+@@ -245,6 +247,8 @@ class MangaLibraryScreenModel(
+                                 hasActiveFilters = hasActiveFilters,
+                                 libraryLanguages = libraryLanguages,
+                                 library = library
++                                    // Ananda: "All" filters and sorts the untouched list itself.
++                                    .also { allItems.value = it.values.flatten() }
+                                     .applyFilters(itemPreferences, tracks, trackingFilter)
+                                     // E1: grouping BEFORE sorting - applySort sorts each map key's
+                                     // list, and the pseudo-categories produced by applyGrouping
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/novel/NovelLibraryScreenModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/novel/NovelLibraryScreenModel.kt
+index aa2283b..2f8b5f8 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/novel/NovelLibraryScreenModel.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/novel/NovelLibraryScreenModel.kt
+@@ -176,6 +176,9 @@ class NovelLibraryScreenModel(
+     ),
+ ) {
+ 
++    val allItems = kotlinx.coroutines.flow.MutableStateFlow(emptyList<NovelLibraryItem>())
++    val allDownloadedIds = kotlinx.coroutines.flow.MutableStateFlow(emptySet<Long>())
++
+     /**
+      * Owned process-lifetime scope - deliberately NOT Voyager's screenModelScope store
+      * dependency. This model is held by tab data objects for the whole process (J1), but
+@@ -294,6 +297,11 @@ class NovelLibraryScreenModel(
+                                 groupType = groupType,
+                                 hasActiveFilters = hasActiveFilters,
+                                 library = library
++                                    // Ananda: "All" filters and sorts the untouched list itself.
++                                    .also {
++                                        allItems.value = it.values.flatten()
++                                        allDownloadedIds.value = downloadedIds
++                                    }
+                                     .applyFilters(
+                                         effectiveDownloadedFilter = effectiveDownloadedFilter,
+                                         downloadedNovelIds = downloadedNovelIds,
