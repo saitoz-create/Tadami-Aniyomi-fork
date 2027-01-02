@@ -9,9 +9,12 @@ import aniyomi.core.common.torrent.TorrentServerApi
 import aniyomi.core.common.torrent.TorrentServerUtils
 import aniyomi.core.common.torrent.model.Torrent
 import eu.kanade.tachiyomi.data.torrent.service.TorrentServerService
+import kotlinx.coroutines.delay
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.FileNotFoundException
+
+private const val METADATA_TRIES = 30
 
 class TorrentPlaybackResolver(
     private val contentResolver: ContentResolver,
@@ -56,7 +59,7 @@ class TorrentPlaybackResolver(
         val uri = url.toUri()
         return when {
             isTorrServerUrl(uri) -> resolveTorrServerUrl(uri, title)
-            url.startsWith("magnet:", ignoreCase = true) -> resolveMagnet(url, title, extractMagnetIndex(url))
+            url.startsWith("magnet:", ignoreCase = true) -> resolveMagnet(url, title)
             uri.scheme.equals("content", ignoreCase = true) -> resolveContentUri(uri, title)
             isTorrentFileUri(uri) -> resolveTorrentUrl(url, title)
             else -> url
@@ -94,13 +97,39 @@ class TorrentPlaybackResolver(
         throw DisabledTorrServerException()
     }
 
-    private suspend fun resolveMagnet(url: String, title: String, index: Int): String {
-        val torrent = torrentServerApi.addTorrent(
+    private suspend fun resolveMagnet(url: String, title: String): String {
+        var torrent = torrentServerApi.addTorrent(
             link = url,
             title = title,
             save = false,
         )
+        val fileName = magnetParameter(url, "file")?.let(Uri::decode)
+        if (fileName == null && magnetParameter(url, "pick") != "largest") {
+            return torrentServerUtils.getTorrentPlayLink(torrent, extractMagnetIndex(url))
+        }
+
+        // The file list only arrives once other people sharing the torrent have been found.
+        var tries = 0
+        while (torrent.fileStats.isNullOrEmpty() && tries < METADATA_TRIES) {
+            delay(1_000)
+            torrent = torrentServerApi.addTorrent(link = url, title = title, save = false)
+            tries++
+        }
+        val files = torrent.fileStats.orEmpty()
+        if (files.isEmpty()) throw IllegalStateException("Nobody is sharing this torrent right now. Try another one")
+
+        val index = files.firstOrNull { it.path.substringAfterLast('/') == fileName }?.id
+            ?: magnetParameter(url, "index")?.toIntOrNull()
+            ?: files.maxByOrNull { it.length }?.id
+            ?: 1
         return torrentServerUtils.getTorrentPlayLink(torrent, index)
+    }
+
+    private fun magnetParameter(url: String, name: String): String? {
+        return url.substringAfter('?', missingDelimiterValue = "")
+            .split('&')
+            .firstOrNull { it.substringBefore('=') == name }
+            ?.substringAfter('=', missingDelimiterValue = "")
     }
 
     private suspend fun resolveTorrentUrl(url: String, title: String): String {
