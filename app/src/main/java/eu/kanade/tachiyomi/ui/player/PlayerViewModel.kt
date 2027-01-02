@@ -2806,6 +2806,7 @@ class PlayerViewModel @JvmOverloads constructor(
                 )
                 if (episodeSessionId.get() != sessionId) return@launchIO
                 if (success) {
+                    (currentSource.value as? StremioSource)?.rememberChoice(video)
                     if (sheetShown.value == Sheets.QualityTracks) {
                         dismissSheet()
                     }
