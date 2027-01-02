@@ -11,9 +11,15 @@ combining streams from installed add-ons. Functionality first, custom design lat
 Five tabs: Home, Library, History, Browse, Settings.
 - Home: like Nuvio's home. Recommended movies and series (mainly from Stremio add-ons), plus rows of trending
   manga and novels from extensions. Tap opens the title page. Search button only if it fits
-  (proposal: Home search = everything).
+  Home search button searches everything.
 - Library and History: as described under "Later plan details".
+- Browse layout (agreed): top switch Watch / Read replaces Anime / Manga / Novel.
+  Watch = one Nuvio-style search and Discover screen over all add-ons, with a filter to pick one.
+  Read = Manga / Novels switch, then the usual Tadami tabs (Sources, Feed, Extensions, Migrate).
+  Proposal: anime extensions appear in Watch's filter, managed by a button on that screen.
 - Browse: targeted search in chosen extensions or sources, e.g. one exact manga extension.
+  Enter an extension, then search. Reuse Tadami's Browse with a reskin, and bring in Nuvio-style search
+  (seen in Nuvio: recent searches, results from add-ons, Discover filters by type, catalog and genre).
 - Settings: adapt Tadami's many options to the new features.
 - Profiles like Nuvio (own settings, sources, extensions, library). Accounts maybe much later.
 - Keep achievements. Stats: watch time; for novels something fitting (words or time), not just chapters.
