@@ -7,9 +7,26 @@ Inspirations: Mihon (library, history), Nuvio (video discovery; do NOT copy its 
 Stremio add-on support is core: without it the video side is of little use. Watch should work like Nuvio,
 combining streams from installed add-ons. Functionality first, custom design later. No DRM or paywall bypassing.
 
+## Final vision (owner, 2 January 2027; may change)
+Five tabs: Home, Library, History, Browse, Settings.
+- Home: like Nuvio's home. Recommended movies and series (mainly from Stremio add-ons), plus rows of trending
+  manga and novels from extensions. Tap opens the title page. Search button only if it fits
+  (proposal: Home search = everything).
+- Library and History: as described under "Later plan details".
+- Browse: targeted search in chosen extensions or sources, e.g. one exact manga extension.
+- Settings: adapt Tadami's many options to the new features.
+- Profiles like Nuvio (own settings, sources, extensions, library). Accounts maybe much later.
+- Keep achievements. Stats: watch time; for novels something fitting (words or time), not just chapters.
+- Updates: no Updates tab. Pull down to refresh the library; per-title refresh on the title page;
+  automatic update choice (daily, every 3 days, weekly...).
+- Switches: Watch or Read off (at least one on); within Read, Manga or Novels off. With one Read type,
+  show no All/Manga/Novels tabs, only that type's categories. Never delete All's categories.
+
 ## Working rules
+- The assistant plans the order and keeps designs ready for the final vision, to avoid rebuilding.
 - Owner is a beginner using only a phone (MIUI 12.5.7, 1080x2340). Short step-by-step instructions, explain new terms.
 - Save usage: short replies, inspect only the files needed.
+- Explain reasons, use small testable steps, and separate verified facts from assumptions.
 - Agree a short plan first. Write code only after the owner says "go".
 - Several related changes per patch are fine. Name patches `ananda-stepN.patch`.
 - Check that the patch applies. Say clearly what was not built or tested (no Android build possible in chat).
@@ -37,10 +54,10 @@ If the build fails: screenshot the first lines containing `error` or starting `e
 - Adding to library asks for categories (Settings > Library > Default category = Always ask)
 - Step 9: "Manga and Novels" wording; rounded category buttons in All, Manga, Novels
 
-## Step 10: delivered, NOT yet built or tested
-`ananda-step10.patch`: filter icon in All opens Filter (Downloaded, Unread, Started, Completed; tap = show,
-again = hide, again = off) and Sort (A-Z, Date added, Last read, Unread count, Total chapters; tap again to reverse).
-Removes the old sort buttons. Adds "add to series" for manga-only or novels-only selections.
+## Step 10: done and confirmed on phone (2 January 2027)
+Filter icon in All opens Filter (Downloaded, Unread, Started, Completed; tap = show, again = hide, again = off)
+and Sort (A-Z, Date added, Last read, Unread count, Total chapters; tap again to reverse).
+Old sort buttons removed. "Add to series" for manga-only or novels-only selections.
 All's settings are separate from Manga and Novels.
 
 ## Category sets
@@ -60,15 +77,25 @@ Rename or delete shared ones only from All (Tadami's Settings screens would unsh
 Novel search matches titles only. No Display options. Download only for manga-only selections.
 Mixed selections cannot migrate or form a series, and can only use shared categories.
 
-## Agreed order from here
-1. Test step 10, fix anything broken.
-2. Plan, then build: Stremio first test.
-3. Full Stremio: add-on management (many add-ons, each on/off and configurable), stream choice, subtitles, torrents.
-4. History.
-5. Duplicate warning (Replace / Add anyway / Cancel). Tadami already has duplicate checks; reuse them.
-6. Library extras.
-7. Browse search with grouped results, then trending and discovery.
-8. Settings reorganisation.
+## Proposed order from here
+1. NEXT: Stremio first test (step 11: add and browse, step 12: play).
+2. Full Stremio.
+3. History.
+4. Duplicate warning (Replace / Add anyway / Cancel), reusing Tadami's checks.
+5. Library extras, section switches, pull to refresh everywhere.
+6. Browse.
+7. Home.
+8. Settings and stats.
+9. Profiles. 10. Accounts or sync (needs a server; none now).
+
+## Already in Tadami (seen in code 2 January 2027, not all tested): reuse
+Hidden Home screen with discovery (`ui/home/`); show/hide switches for anime, manga, novels (Appearance);
+automatic library update intervals; reading and watching duration in stats; pull to refresh in the anime
+and manga libraries (not seen in All). No user profile system found.
+
+## Profile readiness (proposal, verify before building)
+Give each profile its own copy of the databases and settings, and restart on switch. So new features
+should save data only in Tadami's databases and preferences (including the add-on list).
 
 ## Stremio architecture (proposed and accepted; confirm details before coding)
 - One built-in Stremio source inside Tadami's anime source system, holding a LIST of add-ons.
@@ -79,19 +106,25 @@ Mixed selections cannot migrate or form a series, and can only use shared catego
 - Protocol: add-on = manifest.json plus HTTP JSON for catalog, meta, stream, subtitles. No WebView.
 - Direct video links first; torrents later, and tell the user peers can see their IP address.
 - The first test must be a base for the final design, not throwaway code.
-- OPEN: check whether the anime database can store the type labels or needs a migration.
+- Checked in code (2 January 2027): the anime table has a `memo` JSON column and `SAnime` has `memo`,
+  so type labels can likely go there without a migration. Confirm that it is saved and read back.
 - First test is done when: install one add-on by link, open a movie and an episode, save to Library, play a direct video.
 
 ## Later plan details
+- Library: Watch/Read split is visual (storage may stay separate). "Completed" is title information, not a category.
+- History is independent of Library and keeps progress for each media type.
 - Library extras: search across Watch and Read; last 5 opened per tab (library titles, one per title,
   tap resumes, long press details, follows All/Manga/Novels). Reuse History's records.
 - History: one list grouped by date, newest first; tap resumes, long press details; remove entry;
   add to Library with category choice; search and filter; one entry per title.
-- Browse: search with type filter; rows for trending movies, TV, anime, manga, novels; results grouped by type;
-  keep Sources, Feed, Extensions, Migration.
 - Settings: Appearance (Extras: Achievements, Treasury), Library, Video Player, Reading, Downloads, Tracking,
   Browse & Discovery, Data & Backup, Security, Advanced, About; monochrome Lucide icons in rounded squares.
 - Much later: Nuvio plugins, recommendations, custom design.
 
+## Background
+Phone-only for now (a laptop and better phone are expected later). No server. No commercial plans yet.
+
 ## Undecided
-Fifth Universal Search tab, Windows support, distribution.
+Windows support, distribution.
+
+Mihon and Nuvio source ZIPs are for understanding the vision only. Do not copy Nuvio code (GPL-3.0).
