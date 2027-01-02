@@ -996,11 +996,32 @@ data object AnimeLibraryTab : Tab {
                     val sharedNames by remember { SharedCategories.preference.changes() }
                         .collectAsState(SharedCategories.preference.get())
                     val groups = buildReadAllGroups(allMangaState, allNovelState, sharedNames)
+                    val settings = rememberReadAllSettings()
+                    val rawManga by mangaScreenModel.allItems.collectAsState()
+                    val rawNovels by remember {
+                        novelScreenModel?.allItems ?: MutableStateFlow(emptyList<NovelLibraryItem>())
+                    }.collectAsState()
+                    val novelDownloads by remember {
+                        novelScreenModel?.allDownloadedIds ?: MutableStateFlow(emptySet<Long>())
+                    }.collectAsState()
                     val group = groups.find { it.name == readAllCategory }
                     return@TabContent ReadAllGrid(
                         isLoading = allMangaState.isLoading || allNovelState.isLoading,
-                        manga = group?.manga ?: allMangaState.items,
-                        novels = group?.novels ?: allNovelState.items,
+                        manga = filterReadAllManga(
+                            rawManga,
+                            group?.mangaCategoryIds,
+                            allMangaState.searchQuery,
+                            settings,
+                        ),
+                        novels = filterReadAllNovels(
+                            rawNovels,
+                            novelDownloads,
+                            group?.novelCategoryIds,
+                            allMangaState.searchQuery,
+                            settings,
+                        ),
+                        sort = settings.sort,
+                        descending = settings.descending,
                         categoryNames = groups.map { it.name },
                         selectedCategory = group?.name,
                         onSelectCategory = { readAllCategory = it },
@@ -1144,11 +1165,32 @@ data object AnimeLibraryTab : Tab {
                     val sharedNames by remember { SharedCategories.preference.changes() }
                         .collectAsState(SharedCategories.preference.get())
                     val groups = buildReadAllGroups(allMangaState, allNovelState, sharedNames)
+                    val settings = rememberReadAllSettings()
+                    val rawManga by mangaScreenModel.allItems.collectAsState()
+                    val rawNovels by remember {
+                        novelScreenModel?.allItems ?: MutableStateFlow(emptyList<NovelLibraryItem>())
+                    }.collectAsState()
+                    val novelDownloads by remember {
+                        novelScreenModel?.allDownloadedIds ?: MutableStateFlow(emptySet<Long>())
+                    }.collectAsState()
                     val group = groups.find { it.name == readAllCategory }
                     return@TabContent ReadAllGrid(
                         isLoading = allMangaState.isLoading || allNovelState.isLoading,
-                        manga = group?.manga ?: allMangaState.items,
-                        novels = group?.novels ?: allNovelState.items,
+                        manga = filterReadAllManga(
+                            rawManga,
+                            group?.mangaCategoryIds,
+                            allMangaState.searchQuery,
+                            settings,
+                        ),
+                        novels = filterReadAllNovels(
+                            rawNovels,
+                            novelDownloads,
+                            group?.novelCategoryIds,
+                            allMangaState.searchQuery,
+                            settings,
+                        ),
+                        sort = settings.sort,
+                        descending = settings.descending,
                         categoryNames = groups.map { it.name },
                         selectedCategory = group?.name,
                         onSelectCategory = { readAllCategory = it },
@@ -1768,6 +1810,11 @@ data object AnimeLibraryTab : Tab {
                 }
             }
         }
+        val readAllSettings = rememberReadAllSettings()
+        var showReadAllSettings by remember { mutableStateOf(false) }
+        if (showReadAllSettings) {
+            ReadAllSettingsDialog(onDismissRequest = { showReadAllSettings = false })
+        }
         val onAuroraOpenRandom: () -> Unit = {
             if (isReadAll) {
                 val group = buildReadAllGroups(
@@ -1775,8 +1822,20 @@ data object AnimeLibraryTab : Tab {
                     novelStateHolder.value,
                     SharedCategories.preference.get(),
                 ).find { it.name == readAllCategory }
-                val manga = (group?.manga ?: mangaStateHolder.value.items).distinctBy { it.id }
-                val novels = (group?.novels ?: novelStateHolder.value.items).distinctBy { it.id }
+                val query = mangaStateHolder.value.searchQuery
+                val manga = filterReadAllManga(
+                    mangaScreenModel.allItems.value,
+                    group?.mangaCategoryIds,
+                    query,
+                    readAllSettings,
+                )
+                val novels = filterReadAllNovels(
+                    novelScreenModel?.allItems?.value.orEmpty(),
+                    novelScreenModel?.allDownloadedIds?.value.orEmpty(),
+                    group?.novelCategoryIds,
+                    query,
+                    readAllSettings,
+                )
                 val all = buildList<Any> {
                     addAll(manga)
                     addAll(novels)
@@ -2242,8 +2301,14 @@ data object AnimeLibraryTab : Tab {
                                         auroraSearchQuery
                                     },
                                     onSearchQueryChange = if (isReadAll) searchReadAll else onAuroraSearchQueryChange,
-                                    onFilterClick = onAuroraFilterClick,
-                                    hasActiveFilters = when (auroraCurrentSection) {
+                                    onFilterClick = if (isReadAll) {
+                                        { showReadAllSettings = true }
+                                    } else {
+                                        onAuroraFilterClick
+                                    },
+                                    hasActiveFilters = if (isReadAll) {
+                                        readAllSettings.hasActiveFilters
+                                    } else when (auroraCurrentSection) {
                                         Section.Anime -> animeStateHolder.value.hasActiveFilters
                                         Section.Manga -> mangaStateHolder.value.hasActiveFilters
                                         Section.Novel -> novelStateHolder.value.hasActiveFilters
@@ -3036,7 +3101,7 @@ private fun AuroraLibraryPinnedHeader(
 ) {
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
-    // Ananda: filter and categories do not apply to "All" yet.
+    // Ananda: the pinned category row is not used by "All".
     val showingAll = readAll &&
         sections.getOrNull(selectedSectionIndex)?.libraryGroup() == LibraryGroup.Read
     var isSearchExpanded by remember(selectedSectionIndex) { mutableStateOf(searchQuery != null) }
@@ -3254,15 +3319,13 @@ private fun AuroraLibraryPinnedHeader(
                                 contentDescription = stringResource(MR.strings.action_search),
                                 hazeState = homeHazeState,
                             )
-                            if (!showingAll) {
-                                eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
-                                    onClick = onFilterClick,
-                                    icon = Icons.Filled.FilterList,
-                                    contentDescription = null,
-                                    isActive = hasActiveFilters,
-                                    hazeState = homeHazeState,
-                                )
-                            }
+                            eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
+                                onClick = onFilterClick,
+                                icon = Icons.Filled.FilterList,
+                                contentDescription = null,
+                                isActive = hasActiveFilters,
+                                hazeState = homeHazeState,
+                            )
                             androidx.compose.foundation.layout.Box {
                                 eu.kanade.presentation.more.settings.AuroraTopBarIconButton(
                                     onClick = {

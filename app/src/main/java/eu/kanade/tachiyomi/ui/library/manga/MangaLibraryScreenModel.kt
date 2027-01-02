@@ -151,6 +151,8 @@ class MangaLibraryScreenModel(
     ),
 ) {
 
+    val allItems = kotlinx.coroutines.flow.MutableStateFlow(emptyList<MangaLibraryItem>())
+
     /**
      * Owned process-lifetime scope - deliberately NOT Voyager's screenModelScope store
      * dependency. This model is held by tab data objects for the whole process (J1), but
@@ -245,6 +247,8 @@ class MangaLibraryScreenModel(
                                 hasActiveFilters = hasActiveFilters,
                                 libraryLanguages = libraryLanguages,
                                 library = library
+                                    // Ananda: "All" filters and sorts the untouched list itself.
+                                    .also { allItems.value = it.values.flatten() }
                                     .applyFilters(itemPreferences, tracks, trackingFilter)
                                     // E1: grouping BEFORE sorting - applySort sorts each map key's
                                     // list, and the pseudo-categories produced by applyGrouping

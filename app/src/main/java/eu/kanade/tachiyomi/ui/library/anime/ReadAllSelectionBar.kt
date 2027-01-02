@@ -24,6 +24,8 @@ import eu.kanade.presentation.entries.components.LibraryBottomActionMenu
 import eu.kanade.presentation.library.DeleteLibraryEntryDialog
 import eu.kanade.presentation.library.DeleteLibraryEntryType
 import eu.kanade.presentation.library.novel.NovelLibraryItem
+import eu.kanade.presentation.library.novel.components.AddToSeriesDialog
+import eu.kanade.presentation.library.novel.components.CreateSeriesDialog
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
 import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryScreenModel
@@ -32,14 +34,20 @@ import eu.kanade.tachiyomi.ui.library.resolveMangaBulkUpdateSelection
 import eu.kanade.tachiyomi.ui.library.resolveNovelBulkUpdateSelection
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.domain.category.manga.interactor.GetMangaCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.novel.interactor.GetNovelCategories
+import tachiyomi.domain.series.manga.interactor.GetLibraryMangaSeries
+import tachiyomi.domain.series.manga.model.MangaSeries
+import tachiyomi.domain.series.novel.interactor.GetLibraryNovelSeries
+import tachiyomi.domain.series.novel.model.NovelSeries
 import tachiyomi.source.local.entries.manga.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import eu.kanade.presentation.library.manga.components.AddToSeriesDialog as MangaAddToSeriesDialog
 
 /** Ananda: the actions for titles selected in "All" (manga and novels together). */
 @Composable
@@ -60,6 +68,9 @@ internal fun ReadAllSelectionBar(
     var categoryChoices by remember { mutableStateOf<ImmutableList<CheckboxState<Category>>?>(null) }
     var showDelete by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
+    var mangaSeries by remember { mutableStateOf<List<MangaSeries>?>(null) }
+    var novelSeries by remember { mutableStateOf<List<NovelSeries>?>(null) }
+    var creatingSeries by remember { mutableStateOf(false) }
 
     val mangaEntries = manga.flatMap { item ->
         when (item) {
@@ -166,6 +177,21 @@ internal fun ReadAllSelectionBar(
         finish()
     }
 
+    // Manga series and novel series are separate, so a mixed selection has no series.
+    fun openSeries() {
+        scope.launch {
+            if (onlyManga) {
+                mangaSeries = Injekt.get<GetLibraryMangaSeries>().subscribe().first()
+                    .filter { it.entries.isNotEmpty() }
+                    .map { it.series }
+            } else {
+                novelSeries = Injekt.get<GetLibraryNovelSeries>().subscribe().first()
+                    .filter { it.entries.isNotEmpty() }
+                    .map { it.series }
+            }
+        }
+    }
+
     Column(modifier = modifier) {
         Row(
             modifier = Modifier
@@ -228,7 +254,11 @@ internal fun ReadAllSelectionBar(
             } else {
                 null
             },
-            onSeriesClicked = null,
+            onSeriesClicked = if (onlyManga || onlyNovels) {
+                { openSeries() }
+            } else {
+                null
+            },
             onDeleteClicked = { showDelete = true },
             isManga = true,
             useAuroraGlass = true,
@@ -255,6 +285,41 @@ internal fun ReadAllSelectionBar(
 
     if (showEditor) {
         CategoryEditorDialog(set = set, onDismissRequest = { showEditor = false })
+    }
+
+    mangaSeries?.let { series ->
+        MangaAddToSeriesDialog(
+            onDismissRequest = { mangaSeries = null },
+            series = series,
+            onSelect = { chosen ->
+                selectInModels()
+                mangaModel.addSelectionToSeries(chosen)
+                finish()
+            },
+            onCreateSeries = { creatingSeries = true },
+        )
+    }
+    novelSeries?.let { series ->
+        AddToSeriesDialog(
+            onDismissRequest = { novelSeries = null },
+            series = series,
+            onSelect = { chosen ->
+                selectInModels()
+                novelModel?.addSelectionToSeries(chosen)
+                finish()
+            },
+            onCreateSeries = { creatingSeries = true },
+        )
+    }
+    if (creatingSeries) {
+        CreateSeriesDialog(
+            onDismissRequest = { creatingSeries = false },
+            onCreate = { name ->
+                selectInModels()
+                if (onlyManga) mangaModel.createSeries(name) else novelModel?.createSeries(name)
+                finish()
+            },
+        )
     }
 
     if (showDelete) {

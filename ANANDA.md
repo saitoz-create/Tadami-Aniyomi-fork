@@ -19,8 +19,9 @@ Functionality first, custom design later. Long-term project. No DRM or paywall b
 - Tabs no longer vanish when libraries are empty
 
 ## Next
-1. Check step 9 on phone: "Manga and Novels" wording; rounded category buttons; All sort (A-Z / Recently added).
-2. All still lacks filters and "add to series".
+1. Check step 10 on phone: filter icon in All (filter and sort), add to series in All.
+2. Next (agreed order): Stremio first test (one add-on, direct video links), full Stremio, History, duplicate warning, Library extras, Browse, Settings.
+3. Before Stremio: Movie/Series type with a separate Anime mark; identify titles by IMDb-style ID; one built-in source holding many add-ons.
 
 ## Category sets
 Watch (anime), Shared (All, Manga, Novels), Manga only, Novels only. A shared category is a same-named pair in both databases, listed in preference `ananda_shared_categories`. Edit shared ones only from All (renaming in Tadami's Settings screens unshares them).

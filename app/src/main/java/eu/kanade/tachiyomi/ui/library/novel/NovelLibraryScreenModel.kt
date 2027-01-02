@@ -176,6 +176,9 @@ class NovelLibraryScreenModel(
     ),
 ) {
 
+    val allItems = kotlinx.coroutines.flow.MutableStateFlow(emptyList<NovelLibraryItem>())
+    val allDownloadedIds = kotlinx.coroutines.flow.MutableStateFlow(emptySet<Long>())
+
     /**
      * Owned process-lifetime scope - deliberately NOT Voyager's screenModelScope store
      * dependency. This model is held by tab data objects for the whole process (J1), but
@@ -294,6 +297,11 @@ class NovelLibraryScreenModel(
                                 groupType = groupType,
                                 hasActiveFilters = hasActiveFilters,
                                 library = library
+                                    // Ananda: "All" filters and sorts the untouched list itself.
+                                    .also {
+                                        allItems.value = it.values.flatten()
+                                        allDownloadedIds.value = downloadedIds
+                                    }
                                     .applyFilters(
                                         effectiveDownloadedFilter = effectiveDownloadedFilter,
                                         downloadedNovelIds = downloadedNovelIds,
