@@ -1,0 +1,375 @@
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/anime/StremioSource.kt b/app/src/main/java/eu/kanade/tachiyomi/source/anime/StremioSource.kt
+index 2a02742..a8494e2 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/source/anime/StremioSource.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/source/anime/StremioSource.kt
+@@ -1,10 +1,12 @@
+ package eu.kanade.tachiyomi.source.anime
+ 
++import android.app.AlertDialog
+ import android.app.Application
+ import android.content.Context
+ import android.net.Uri
+ import android.widget.Toast
+ import androidx.preference.EditTextPreference
++import androidx.preference.Preference
+ import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
+ import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
+ import eu.kanade.tachiyomi.animesource.PreferenceScreen
+@@ -15,6 +17,7 @@ import eu.kanade.tachiyomi.animesource.model.FetchType
+ import eu.kanade.tachiyomi.animesource.model.Hoster
+ import eu.kanade.tachiyomi.animesource.model.SAnime
+ import eu.kanade.tachiyomi.animesource.model.SEpisode
++import eu.kanade.tachiyomi.animesource.model.Track
+ import eu.kanade.tachiyomi.animesource.model.Video
+ import eu.kanade.tachiyomi.animesource.sourcePreferences
+ import eu.kanade.tachiyomi.network.GET
+@@ -24,7 +27,11 @@ import eu.kanade.tachiyomi.util.system.toast
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withTimeoutOrNull
+ import kotlinx.serialization.json.Json
+ import kotlinx.serialization.json.JsonArray
+ import kotlinx.serialization.json.JsonElement
+@@ -67,63 +74,223 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+ 
+     override fun getFilterList() = AnimeFilterList(TypeFilter())
+ 
++    // region Add-on manager
++
+     override fun setupPreferenceScreen(screen: PreferenceScreen) {
+         val context = screen.context
++        val rows = mutableListOf<Preference>()
++
+         EditTextPreference(context).apply {
+-            key = PREF_LINKS
+-            title = "Add-on links"
+-            summary = linksSummary(sourcePreferences().getString(PREF_LINKS, "").orEmpty())
++            key = "stremio_add_addon"
++            isPersistent = false
++            title = "Add add-on"
++            summary = "Paste a link ending in manifest.json"
+             dialogTitle = title
+-            setOnPreferenceChangeListener { preference, newValue ->
+-                val text = newValue as? String ?: ""
+-                preference.summary = linksSummary(text)
+-                checkLinks(context, parseLinks(text))
+-                true
++            setOnPreferenceChangeListener { _, newValue ->
++                addLinks(context, parseLinks(newValue as? String ?: "")) { showAddons(screen, rows) }
++                false
+             }
+         }.also(screen::addPreference)
++
++        showAddons(screen, rows)
+     }
+ 
+-    private fun linksSummary(text: String): String {
+-        val links = parseLinks(text)
+-        val hint = "Paste links ending in manifest.json, with a space between links. " +
+-            "Cinemeta is already included."
+-        return if (links.isEmpty()) hint else "Saved:\n" + links.joinToString("\n") + "\n\n" + hint
++    private fun showAddons(screen: PreferenceScreen, rows: MutableList<Preference>) {
++        rows.forEach { screen.removePreference(it) }
++        rows.clear()
++        val context = screen.context
++
++        fun addRow(rowTitle: String, rowSummary: String): Preference {
++            val row = Preference(context).apply {
++                isPersistent = false
++                isIconSpaceReserved = false
++                isSingleLineTitle = false
++                title = rowTitle
++                summary = rowSummary
++            }
++            screen.addPreference(row)
++            rows.add(row)
++            return row
++        }
++
++        addRow("Cinemeta", "Built in: titles and information")
++
++        val links = savedLinks()
++        links.forEachIndexed { index, link ->
++            val savedName = sourcePreferences().getString(PREF_NAME + link, null)
++            // Only the website name is shown, because some links contain a personal key.
++            val host = Uri.parse(link).host ?: "unknown website"
++            val row = addRow(savedName ?: "Add-on", "${index + 1}. $host - tap to move or remove")
++            row.setOnPreferenceClickListener {
++                AlertDialog.Builder(context)
++                    .setTitle(row.title)
++                    .setItems(arrayOf("Move up", "Move down", "Remove")) { _, choice ->
++                        val updated = savedLinks().toMutableList()
++                        val position = updated.indexOf(link)
++                        if (position >= 0) {
++                            updated.removeAt(position)
++                            when (choice) {
++                                0 -> updated.add((position - 1).coerceAtLeast(0), link)
++                                1 -> updated.add((position + 1).coerceAtMost(updated.size), link)
++                            }
++                            saveLinks(updated)
++                            showAddons(screen, rows)
++                        }
++                    }
++                    .show()
++                true
++            }
++            if (savedName == null) {
++                CoroutineScope(Dispatchers.Main).launch {
++                    try {
++                        val found = getJson(link).text("name") ?: return@launch
++                        sourcePreferences().edit().putString(PREF_NAME + link, found).apply()
++                        row.title = found
++                    } catch (e: CancellationException) {
++                        throw e
++                    } catch (_: Exception) {
++                        // The name stays "Add-on" until the add-on can be reached.
++                    }
++                }
++            }
++        }
+     }
+ 
+     private fun parseLinks(text: String): List<String> = text.split(Regex("\\s+"))
+         .filter { it.isNotBlank() }
+         .map { it.replaceFirst("stremio://", "https://") }
+ 
+-    /** Tells the user right away whether each link works and what it offers. */
+-    private fun checkLinks(context: Context, links: List<String>) {
++    private fun savedLinks(): List<String> =
++        parseLinks(sourcePreferences().getString(PREF_LINKS, "").orEmpty()).distinct()
++
++    private fun saveLinks(links: List<String>) {
++        sourcePreferences().edit().putString(PREF_LINKS, links.joinToString(" ")).apply()
++    }
++
++    /** Checks each new link, saves the ones that work and says what they offer. */
++    private fun addLinks(context: Context, links: List<String>, onChanged: () -> Unit) {
+         if (links.isEmpty()) return
+         context.toast("Checking add-on...")
+         CoroutineScope(Dispatchers.Main).launch {
+             links.forEach { link ->
+                 val message = try {
+-                    if (!link.endsWith("/manifest.json")) {
+-                        "This link won't work: it must end in manifest.json"
+-                    } else {
+-                        val manifest = getJson(link).also { manifests[link] = it }
+-                        val addon = Addon(link.removeSuffix("/manifest.json"), manifest)
+-                        val addonName = manifest.text("name") ?: "Add-on"
+-                        val count = catalogs(addon).size
+-                        if (count > 0) {
+-                            "$addonName works: $count movie/series lists. Reopen the source to see them."
+-                        } else {
+-                            "$addonName works, but has no movie/series lists to browse."
++                    when {
++                        !link.endsWith("/manifest.json") -> "Not added: the link must end in manifest.json"
++                        link == CINEMETA -> "Cinemeta is already built in"
++                        link in savedLinks() -> "This add-on is already added"
++                        else -> {
++                            val manifest = getJson(link)
++                            if (manifest.list("resources").isEmpty()) {
++                                "Not added: this is not a Stremio add-on"
++                            } else {
++                                manifests[link] = manifest
++                                val addonName = manifest.text("name") ?: "Add-on"
++                                sourcePreferences().edit().putString(PREF_NAME + link, addonName).apply()
++                                saveLinks(savedLinks() + link)
++                                onChanged()
++                                "$addonName added"
++                            }
+                         }
+                     }
+                 } catch (e: CancellationException) {
+                     throw e
+                 } catch (e: Exception) {
+-                    "Could not load the add-on: ${e.message}"
++                    "Not added, could not load it: ${e.message}"
+                 }
+                 context.toast(message, Toast.LENGTH_LONG)
+             }
+         }
+     }
+ 
++    // endregion
++
++    // region Remembered video source
++
++    /** Called when the user picks a video by hand in the player. */
++    fun rememberChoice(video: Video) {
++        val parts = video.internalData.split(SEPARATOR)
++        if (parts.size < 5 || parts[0] != "stremio") return
++        sourcePreferences().edit()
++            .putString(PREF_CHOICE + parts[1], parts.drop(2).joinToString(SEPARATOR))
++            .apply()
++    }
++
++    /** The same show keeps one choice for all its episodes. */
++    private fun titleKey(videoId: String): String = when {
++        videoId.startsWith("tt") -> videoId.substringBefore(':')
++        videoId.count { it == ':' } >= 2 -> videoId.substringBeforeLast(':')
++        else -> videoId
++    }
++
++    private fun markRemembered(key: String, videos: List<Video>): List<Video> {
++        val saved = sourcePreferences().getString(PREF_CHOICE + key, null)?.split(SEPARATOR) ?: return videos
++        if (saved.size < 3) return videos
++        val (addonName, group, quality) = saved
++        val scores = videos.map { video ->
++            val parts = video.internalData.split(SEPARATOR)
++            if (parts.size < 5 || parts[2] != addonName) {
++                0
++            } else {
++                1 + (if (group.isNotEmpty() && parts[3] == group) 4 else 0) +
++                    (if (parts[4] == quality) 2 else 0)
++            }
++        }
++        val best = scores.maxOrNull() ?: 0
++        if (best == 0) return videos
++        val chosen = scores.indexOf(best)
++        return videos.mapIndexed { index, video ->
++            if (index == chosen) video.copy(preferred = true) else video
++        }
++    }
++
++    // endregion
++
++    // region Subtitles
++
++    private suspend fun fetchSubtitles(addons: List<Addon>, type: String, videoId: String): List<Track> =
++        coroutineScope {
++            addons.filter { provides(it, "subtitles", type, videoId) }
++                .map { addon ->
++                    async {
++                        try {
++                            withTimeoutOrNull(SUBTITLE_TIMEOUT_MS) {
++                                val url = "${addon.base}/subtitles/${Uri.encode(type)}/" +
++                                    "${Uri.encode(videoId, ":")}.json"
++                                toTracks(getJson(url).list("subtitles"))
++                            }.orEmpty()
++                        } catch (e: CancellationException) {
++                            throw e
++                        } catch (_: Exception) {
++                            emptyList()
++                        }
++                    }
++                }
++                .awaitAll()
++                .flatten()
++        }
++
++    private fun toTracks(items: List<JsonElement>): List<Track> = items.filterIsInstance<JsonObject>()
++        .mapNotNull { item ->
++            val url = item.text("url") ?: return@mapNotNull null
++            Track(url, item.text("lang") ?: "unknown")
++        }
++
++    /** The player downloads every subtitle it is given, so keep only a few useful ones. */
++    private fun pickSubtitles(tracks: List<Track>): List<Track> {
++        val phone = Locale.getDefault()
++        val wanted = listOf(phone, Locale.ENGLISH)
++            .flatMap { listOf(it.language, runCatching { it.isO3Language }.getOrDefault("")) }
++            .filter { it.isNotEmpty() }
++            .distinct()
++        return tracks.distinctBy { it.url }
++            .filter { it.lang.lowercase().substringBefore('-') in wanted }
++            .sortedBy { wanted.indexOf(it.lang.lowercase().substringBefore('-')) }
++            .groupBy { it.lang.lowercase() }
++            .flatMap { it.value.take(SUBTITLES_PER_LANGUAGE) }
++    }
++
++    // endregion
++
+     // region Network and add-ons
+ 
+     private suspend fun getJson(url: String): JsonObject = withIOContext {
+@@ -134,8 +301,7 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+     }
+ 
+     private fun addonLinks(): List<String> {
+-        val own = parseLinks(sourcePreferences().getString(PREF_LINKS, "").orEmpty())
+-        return (listOf(CINEMETA) + own).distinct()
++        return (listOf(CINEMETA) + savedLinks()).distinct()
+     }
+ 
+     private suspend fun addons(): List<Addon> {
+@@ -360,8 +526,10 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+         var torrents = 0
+         var others = 0
+         var failure: String? = null
++        val allAddons: List<Addon>
+         val sources = try {
+-            addons().filter { provides(it, "stream", type, videoId) }
++            allAddons = addons()
++            allAddons.filter { provides(it, "stream", type, videoId) }
+         } catch (e: CancellationException) {
+             throw e
+         } catch (e: Exception) {
+@@ -376,7 +544,7 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+                 getJson(url).list("streams").filterIsInstance<JsonObject>().mapNotNull { stream ->
+                     val link = stream.text("url")
+                     if (link != null && link.startsWith("http", ignoreCase = true)) {
+-                        toVideo(addonName, link, stream)
++                        toVideo(addonName, link, stream, titleKey(videoId))
+                     } else {
+                         if (link?.startsWith("magnet:") == true || stream.text("infoHash") != null) {
+                             torrents++
+@@ -403,14 +571,20 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+                 },
+             )
+         }
+-        return videos
++        val extra = fetchSubtitles(allAddons, type, videoId)
++        val withSubtitles = videos.map { video ->
++            video.copy(subtitleTracks = pickSubtitles(video.subtitleTracks + extra))
++        }
++        return markRemembered(titleKey(videoId), withSubtitles)
+     }
+ 
+-    private fun toVideo(addonName: String, link: String, stream: JsonObject): Video {
++    private fun toVideo(addonName: String, link: String, stream: JsonObject, key: String): Video {
+         val label = listOfNotNull(
+             stream.text("name"),
+             stream.text("title") ?: stream.text("description"),
+         ).joinToString(" ").replace('\n', ' ')
++        val group = (stream["behaviorHints"] as? JsonObject)?.text("bingeGroup").orEmpty()
++        val quality = Regex("(?i)(2160p|1440p|1080p|720p|480p|360p|4k)").find(label)?.value?.lowercase().orEmpty()
+         val requestHeaders = ((stream["behaviorHints"] as? JsonObject)?.get("proxyHeaders") as? JsonObject)
+             ?.get("request") as? JsonObject
+         val headers = requestHeaders?.let { values ->
+@@ -422,6 +596,8 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+             videoUrl = link,
+             videoTitle = "$addonName - $label",
+             headers = headers,
++            subtitleTracks = toTracks((stream["subtitles"] as? JsonArray).orEmpty()),
++            internalData = listOf("stremio", key, addonName, group, quality).joinToString(SEPARATOR),
+             initialized = true,
+         )
+     }
+@@ -467,6 +643,11 @@ class StremioSource : AnimeCatalogueSource, ConfigurableAnimeSource {
+         const val ID = 6471923005118274561L
+         private const val CINEMETA = "https://v3-cinemeta.strem.io/manifest.json"
+         private const val PREF_LINKS = "stremio_addon_links"
++        private const val PREF_NAME = "stremio_name_"
++        private const val PREF_CHOICE = "stremio_choice_"
++        private const val SEPARATOR = "\u001F"
++        private const val SUBTITLE_TIMEOUT_MS = 8_000L
++        private const val SUBTITLES_PER_LANGUAGE = 3
+         private const val SEARCH_ONLY = "ananda.searchOnly"
+         private const val MAX_CATALOGS = 8
+         private val TYPES = setOf("movie", "series", "anime")
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/player/PlayerViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/player/PlayerViewModel.kt
+index e9757df..58b40a0 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/player/PlayerViewModel.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/player/PlayerViewModel.kt
+@@ -2806,6 +2806,7 @@ class PlayerViewModel @JvmOverloads constructor(
+                 )
+                 if (episodeSessionId.get() != sessionId) return@launchIO
+                 if (success) {
++                    (currentSource.value as? StremioSource)?.rememberChoice(video)
+                     if (sheetShown.value == Sheets.QualityTracks) {
+                         dismissSheet()
+                     }
